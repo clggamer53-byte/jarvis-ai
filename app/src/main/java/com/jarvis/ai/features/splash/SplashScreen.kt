@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,13 +39,26 @@ import com.jarvis.ai.core.ui.theme.JarvisCyan
 import com.jarvis.ai.core.ui.theme.JarvisIce
 import com.jarvis.ai.core.ui.theme.JarvisTextDim
 import com.jarvis.ai.core.ui.theme.JarvisTheme
+import kotlinx.coroutines.delay
+
+/** How long the splash intro stays on screen before the Core screen opens. */
+private const val SPLASH_DURATION_MS = 1600L
 
 /**
- * Black JARVIS AI splash screen: a softly pulsing blue core, the app name
- * and a short tagline. Phase 3 replaces this with the live AI Core screen.
+ * Short black JARVIS AI splash intro: a pulsing blue core, the app name and
+ * a tagline. After [SPLASH_DURATION_MS] it calls [onFinished] and the
+ * main screens take over.
  */
 @Composable
-fun SplashScreen(modifier: Modifier = Modifier) {
+fun SplashScreen(
+    modifier: Modifier = Modifier,
+    onFinished: () -> Unit = {},
+) {
+    LaunchedEffect(Unit) {
+        delay(SPLASH_DURATION_MS)
+        onFinished()
+    }
+
     val transition = rememberInfiniteTransition(label = "splashPulse")
     val pulse by transition.animateFloat(
         initialValue = 0f,

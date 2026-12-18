@@ -2,12 +2,13 @@
 
 A personal AI assistant for Android. Voice-first, bilingual (Hindi / English / Hinglish), privacy-focused.
 
-Current status: **Phase 2 complete** — project setup and a black JARVIS AI splash screen.
-Next: Phase 3 — user interface.
+Current status: **Phase 3 complete** — app UI preview: AI Core (orb, waveform, mic button), Chat, Task History, Integrations, Privacy and Settings screens, with a short splash intro.
+Next: Phase 4 — Claude proxy, real answers and encrypted chat history (needs an Anthropic API key and a Cloudflare account).
 
 - GitHub repo: <https://github.com/clggamer53-byte/jarvis-ai>
 - **Download the latest debug APK:** <https://github.com/clggamer53-byte/jarvis-ai/releases/download/debug-latest/jarvis-ai-debug.apk>
   (GitHub Actions builds it on every push. The same file is also attached to the `debug-latest` pre-release.)
+- Phase 3 details: [docs/PHASE-3-UI.md](docs/PHASE-3-UI.md)
 - Install steps and Phase 2 details: [docs/PHASE-2-SETUP.md](docs/PHASE-2-SETUP.md)
 - Architecture and full plan: [docs/PHASE-1-ARCHITECTURE.md](docs/PHASE-1-ARCHITECTURE.md)
 

@@ -6,12 +6,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import com.jarvis.ai.core.navigation.JarvisRoot
 import com.jarvis.ai.core.ui.theme.JarvisTheme
-import com.jarvis.ai.features.splash.SplashScreen
 
 /**
  * The only Activity in the app. All screens are drawn with Jetpack Compose.
- * Phase 2 shows the black JARVIS AI splash screen.
+ * Phase 3 shows a short splash, then the Core, Chat, Task History,
+ * Integrations, Privacy and Settings screens.
  */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -23,7 +24,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             JarvisTheme {
-                SplashScreen()
+                JarvisRoot()
             }
         }
     }
