@@ -1,5 +1,6 @@
 package com.jarvis.ai.core.navigation
 
+import android.Manifest
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.Crossfade
@@ -25,9 +26,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,19 +40,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.ai.R
+import com.jarvis.ai.core.JarvisGraph
+import com.jarvis.ai.core.Permissions
+import com.jarvis.ai.core.ui.components.ConfirmCard
 import com.jarvis.ai.core.ui.theme.JarvisBlack
 import com.jarvis.ai.core.ui.theme.JarvisBlue
 import com.jarvis.ai.core.ui.theme.JarvisInk
 import com.jarvis.ai.core.ui.theme.JarvisLine
 import com.jarvis.ai.core.ui.theme.JarvisTextDim
-import com.jarvis.ai.data.prefs.AppPrefs
 import com.jarvis.ai.features.chat.ChatScreen
 import com.jarvis.ai.features.core.AiCoreScreen
 import com.jarvis.ai.features.history.HistoryScreen
 import com.jarvis.ai.features.integrations.IntegrationsScreen
+import com.jarvis.ai.features.lock.LockScreen
 import com.jarvis.ai.features.privacy.PrivacyScreen
 import com.jarvis.ai.features.settings.SettingsScreen
 import com.jarvis.ai.features.splash.SplashScreen
+import com.jarvis.ai.voice.wake.WakeWordService
+import kotlinx.coroutines.delay
 
 /** Bottom bar tabs. Short labels keep the bar clean; screens use full titles. */
 enum class JarvisTab(val label: String, @DrawableRes val icon: Int) {
@@ -63,37 +69,55 @@ enum class JarvisTab(val label: String, @DrawableRes val icon: Int) {
 }
 
 /**
- * Root of the app: splash intro first, then the main screens.
- * All navigation is simple state (no extra library needed), and the system
- * Back button closes the Privacy screen before it leaves the app.
+ * Root of the app: splash intro, then the app lock (when switched on), then
+ * the main screens.
  */
 @Composable
 fun JarvisRoot() {
+    if (!JarvisGraph.isReady) return
+
     var showSplash by rememberSaveable { mutableStateOf(true) }
+    var unlocked by rememberSaveable { mutableStateOf(!JarvisGraph.prefs.requireLock) }
+
+    val stage = when {
+        showSplash -> 0
+        !unlocked -> 1
+        else -> 2
+    }
 
     Crossfade(
-        targetState = showSplash,
-        animationSpec = tween(durationMillis = 500),
-        label = "splashToHome",
-    ) { splashVisible ->
-        if (splashVisible) {
-            SplashScreen(onFinished = { showSplash = false })
-        } else {
-            JarvisHome()
+        targetState = stage,
+        animationSpec = tween(durationMillis = 450),
+        label = "rootStage",
+    ) { current ->
+        when (current) {
+            0 -> SplashScreen(onFinished = { showSplash = false })
+            1 -> LockScreen(onUnlocked = { unlocked = true })
+            else -> JarvisHome()
         }
     }
 }
 
 @Composable
 private fun JarvisHome() {
-    val context = LocalContext.current
-    val prefs = remember { AppPrefs(context) }
+    val controller = JarvisGraph.controller
+    val prefs = JarvisGraph.prefs
 
     var tabName by rememberSaveable { mutableStateOf(JarvisTab.Core.name) }
     val tab = JarvisTab.valueOf(tabName)
     var showPrivacy by rememberSaveable { mutableStateOf(false) }
-    // A question tapped on the Core screen, sent when the Chat tab opens.
-    var pendingQuestion by remember { mutableStateOf<String?>(null) }
+
+    // After the microphone permission is allowed, start the wake word service
+    // as soon as the app is in the foreground (Android allows it only then).
+    val context = LocalContext.current
+    LaunchedEffect(prefs.wakeWord) {
+        while (prefs.wakeWord) {
+            if (Permissions.has(context, Manifest.permission.RECORD_AUDIO) && !WakeWordService.isRunning) {
+                controller.startWakeServiceIfAllowed()
+            }
+            delay(1500)
+        }
+    }
 
     BackHandler(enabled = showPrivacy) { showPrivacy = false }
 
@@ -115,38 +139,59 @@ private fun JarvisHome() {
             .fillMaxSize()
             .padding(innerPadding)
 
-        if (showPrivacy) {
-            PrivacyScreen(
-                modifier = modifier,
-                prefs = prefs,
-                onBack = { showPrivacy = false },
-            )
-        } else {
-            when (tab) {
-                JarvisTab.Core -> AiCoreScreen(
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (showPrivacy) {
+                PrivacyScreen(
                     modifier = modifier,
-                    onOpenChat = { question ->
-                        pendingQuestion = question
-                        tabName = JarvisTab.Chat.name
-                    },
-                    onOpenPrivacy = { showPrivacy = true },
-                )
-
-                JarvisTab.Chat -> ChatScreen(
-                    modifier = modifier,
-                    pendingQuestion = pendingQuestion,
-                    onPendingConsumed = { pendingQuestion = null },
-                )
-
-                JarvisTab.History -> HistoryScreen(modifier = modifier)
-
-                JarvisTab.Integrations -> IntegrationsScreen(modifier = modifier)
-
-                JarvisTab.Settings -> SettingsScreen(
-                    modifier = modifier,
+                    controller = controller,
                     prefs = prefs,
-                    onOpenPrivacy = { showPrivacy = true },
-                    onOpenIntegrations = { tabName = JarvisTab.Integrations.name },
+                    onBack = { showPrivacy = false },
+                )
+            } else {
+                when (tab) {
+                    JarvisTab.Core -> AiCoreScreen(
+                        modifier = modifier,
+                        controller = controller,
+                        prefs = prefs,
+                        onOpenPrivacy = { showPrivacy = true },
+                    )
+
+                    JarvisTab.Chat -> ChatScreen(
+                        modifier = modifier,
+                        controller = controller,
+                    )
+
+                    JarvisTab.History -> HistoryScreen(
+                        modifier = modifier,
+                        controller = controller,
+                    )
+
+                    JarvisTab.Integrations -> IntegrationsScreen(
+                        modifier = modifier,
+                        controller = controller,
+                        prefs = prefs,
+                    )
+
+                    JarvisTab.Settings -> SettingsScreen(
+                        modifier = modifier,
+                        controller = controller,
+                        prefs = prefs,
+                        onOpenPrivacy = { showPrivacy = true },
+                        onOpenIntegrations = { tabName = JarvisTab.Integrations.name },
+                    )
+                }
+            }
+
+            // If a risky action waits for confirmation while another tab is open, show the card here too.
+            val pending = controller.pendingConfirmation
+            if (!showPrivacy && pending != null && tab != JarvisTab.Core && tab != JarvisTab.Chat) {
+                ConfirmCard(
+                    request = pending,
+                    onConfirm = { controller.confirmPending() },
+                    onCancel = { controller.cancelPending() },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                 )
             }
         }

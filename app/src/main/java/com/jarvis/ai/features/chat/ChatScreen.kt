@@ -37,14 +37,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.ai.R
-import com.jarvis.ai.core.ui.components.InfoBanner
+import com.jarvis.ai.core.AssistantController
+import com.jarvis.ai.core.AssistantStatus
+import com.jarvis.ai.core.ui.components.ConfirmCard
 import com.jarvis.ai.core.ui.components.JarvisAvatar
 import com.jarvis.ai.core.ui.components.JarvisBackground
 import com.jarvis.ai.core.ui.components.JarvisTopBar
+import com.jarvis.ai.core.ui.components.PillButton
 import com.jarvis.ai.core.ui.theme.JarvisBlack
 import com.jarvis.ai.core.ui.theme.JarvisBlue
 import com.jarvis.ai.core.ui.theme.JarvisCyan
@@ -52,108 +54,135 @@ import com.jarvis.ai.core.ui.theme.JarvisIce
 import com.jarvis.ai.core.ui.theme.JarvisLine
 import com.jarvis.ai.core.ui.theme.JarvisPanel
 import com.jarvis.ai.core.ui.theme.JarvisPanelHigh
+import com.jarvis.ai.core.ui.theme.JarvisRed
 import com.jarvis.ai.core.ui.theme.JarvisTextDim
-import com.jarvis.ai.core.ui.theme.JarvisTheme
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.jarvis.ai.core.util.Formats
+import com.jarvis.ai.domain.model.ChatMessage
 
-private data class ChatMessage(
-    val id: Long,
-    val text: String,
-    val fromUser: Boolean,
-    val time: String,
-)
-
-private const val PREVIEW_REPLY =
-    "This is the chat preview. The Claude brain connects in Phase 4, so I cannot give a real answer yet. Your message will go to Claude then."
-
-private fun nowLabel(): String =
-    SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
-
-/**
- * Chat screen: message bubbles and a text input.
- *
- * Phase 3 keeps messages in memory only and sends a fixed preview reply.
- * Phase 4 replaces the preview reply with the real Claude answer and saves
- * history in encrypted storage.
- *
- * @param pendingQuestion a question tapped on the Core screen; it is sent once
- * and then cleared with [onPendingConsumed].
- */
+/** Chat screen: real conversation with Claude, live answer text, mic input and confirmation cards. */
 @Composable
 fun ChatScreen(
     modifier: Modifier = Modifier,
-    pendingQuestion: String? = null,
-    onPendingConsumed: () -> Unit = {},
+    controller: AssistantController,
 ) {
-    var messages by remember {
-        mutableStateOf(
-            listOf(
-                ChatMessage(
-                    id = 0L,
-                    text = "Namaste! I am JARVIS. Soon I can check your phone, start calls, draft WhatsApp messages and open YouTube. For now this is the chat preview.",
-                    fromUser = false,
-                    time = nowLabel(),
-                ),
-            ),
-        )
-    }
-    var nextId by remember { mutableStateOf(1L) }
+    val store = controller.store
+    val messages = store.messages
+    val status = controller.status
+    val pending = controller.pendingConfirmation
+    val error = controller.errorText
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
-    fun send(raw: String) {
-        val text = raw.trim()
+    val showTyping = status == AssistantStatus.Thinking && controller.partialText.isBlank()
+    val showStream = status == AssistantStatus.Thinking && controller.partialText.isNotBlank()
+
+    val extraRows = (if (showTyping || showStream) 1 else 0) + (if (pending != null) 1 else 0)
+    val totalRows = messages.size + extraRows
+
+    LaunchedEffect(totalRows, controller.partialText) {
+        if (totalRows > 0) {
+            listState.animateScrollToItem(totalRows - 1)
+        }
+    }
+
+    fun send() {
+        val text = input.trim()
         if (text.isEmpty()) return
-        messages = messages + ChatMessage(nextId++, text, true, nowLabel())
-        messages = messages + ChatMessage(nextId++, PREVIEW_REPLY, false, nowLabel())
-    }
-
-    // A quick ask tapped on the Core screen is sent when Chat opens.
-    LaunchedEffect(pendingQuestion) {
-        if (pendingQuestion != null) {
-            send(pendingQuestion)
-            onPendingConsumed()
-        }
-    }
-
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.lastIndex)
-        }
+        input = ""
+        controller.sendText(text)
     }
 
     JarvisBackground(modifier) {
         Column(Modifier.fillMaxSize()) {
-            JarvisTopBar(title = "Chat", subtitle = "Claude brain connects in Phase 4")
-
-            InfoBanner(
-                text = "Preview chat. Messages live on this screen only and are lost when the app closes.",
-                modifier = Modifier.padding(horizontal = 20.dp),
+            JarvisTopBar(
+                title = "Chat",
+                subtitle = if (controller.config.isConfigured) "Claude + web search" else "Proxy set nahi hai — Settings dekhein",
             )
 
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                state = listState,
-                contentPadding = PaddingValues(vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(messages, key = { it.id }) { message ->
-                    MessageBubble(message)
+            if (error != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JarvisRed,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    PillButton(text = "OK", onClick = { controller.dismissError() })
+                }
+            }
+
+            if (messages.isEmpty() && !showTyping && !showStream && pending == null) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    JarvisAvatar(modifier = Modifier.size(54.dp))
+                    Spacer(Modifier.height(14.dp))
+                    Text("Namaste Sir, main JARVIS hoon.", style = MaterialTheme.typography.titleLarge, color = JarvisIce)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Yahan type karein ya Core screen par mic dabayein. Main phone ke kaam bhi kar sakta hoon aur web search se taaza jaankari bhi la sakta hoon.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JarvisTextDim,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    state = listState,
+                    contentPadding = PaddingValues(vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(messages, key = { it.id }) { message ->
+                        MessageBubble(message)
+                    }
+                    if (showTyping) {
+                        item(key = "typing") { TypingBubble() }
+                    }
+                    if (showStream) {
+                        item(key = "stream") {
+                            MessageBubble(
+                                ChatMessage(
+                                    id = -1L,
+                                    text = controller.partialText,
+                                    fromUser = false,
+                                    timeMillis = System.currentTimeMillis(),
+                                ),
+                            )
+                        }
+                    }
+                    if (pending != null) {
+                        item(key = "confirm") {
+                            ConfirmCard(
+                                request = pending,
+                                onConfirm = { controller.confirmPending() },
+                                onCancel = { controller.cancelPending() },
+                                modifier = Modifier.padding(horizontal = 2.dp),
+                            )
+                        }
+                    }
                 }
             }
 
             ChatInputRow(
                 value = input,
                 onValueChange = { input = it },
-                onSend = {
-                    send(input)
-                    input = ""
-                },
+                listening = status == AssistantStatus.Listening,
+                onMic = { controller.toggleListening() },
+                onSend = { send() },
             )
         }
     }
@@ -178,6 +207,11 @@ private fun MessageBubble(message: ChatMessage) {
                 bottomStart = if (message.fromUser) 18.dp else 4.dp,
                 bottomEnd = if (message.fromUser) 4.dp else 18.dp,
             )
+            val borderColor = when {
+                message.fromUser -> JarvisBlue
+                message.isError -> JarvisRed.copy(alpha = 0.6f)
+                else -> JarvisLine
+            }
             Box(
                 modifier = Modifier
                     .widthIn(max = 290.dp)
@@ -189,22 +223,22 @@ private fun MessageBubble(message: ChatMessage) {
                             SolidColor(JarvisPanel)
                         },
                     )
-                    .border(
-                        width = 1.dp,
-                        color = if (message.fromUser) JarvisBlue else JarvisLine,
-                        shape = shape,
-                    )
+                    .border(width = 1.dp, color = borderColor, shape = shape)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
             ) {
                 Text(
                     text = message.text,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (message.fromUser) JarvisBlack else JarvisIce,
+                    color = when {
+                        message.fromUser -> JarvisBlack
+                        message.isError -> JarvisRed
+                        else -> JarvisIce
+                    },
                 )
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = message.time,
+                text = Formats.clock(message.timeMillis),
                 fontSize = 10.sp,
                 letterSpacing = 0.6.sp,
                 color = JarvisTextDim,
@@ -215,9 +249,33 @@ private fun MessageBubble(message: ChatMessage) {
 }
 
 @Composable
+private fun TypingBubble() {
+    Row(verticalAlignment = Alignment.Top) {
+        JarvisAvatar()
+        Spacer(Modifier.width(8.dp))
+        val shape = RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp)
+        Box(
+            modifier = Modifier
+                .clip(shape)
+                .background(JarvisPanel)
+                .border(1.dp, JarvisLine, shape)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            Text(
+                text = "Soch raha hoon…",
+                style = MaterialTheme.typography.bodyMedium,
+                color = JarvisTextDim,
+            )
+        }
+    }
+}
+
+@Composable
 private fun ChatInputRow(
     value: String,
     onValueChange: (String) -> Unit,
+    listening: Boolean,
+    onMic: () -> Unit,
     onSend: () -> Unit,
 ) {
     val enabled = value.isNotBlank()
@@ -226,16 +284,35 @@ private fun ChatInputRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .clip(CircleShape)
+                .background(if (listening) JarvisCyan else JarvisPanelHigh)
+                .border(1.dp, if (listening) JarvisCyan else JarvisLine, CircleShape)
+                .clickable(onClick = onMic),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_mic),
+                contentDescription = if (listening) "Stop listening" else "Voice input",
+                tint = if (listening) JarvisBlack else JarvisCyan,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+
+        Spacer(Modifier.width(8.dp))
+
         Box(
             modifier = Modifier
                 .weight(1f)
                 .clip(shape)
                 .background(JarvisPanel)
                 .border(1.dp, JarvisLine, shape)
-                .padding(horizontal = 18.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 11.dp),
         ) {
             if (value.isEmpty()) {
                 Text(
@@ -254,11 +331,11 @@ private fun ChatInputRow(
             )
         }
 
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(8.dp))
 
         Box(
             modifier = Modifier
-                .size(48.dp)
+                .size(46.dp)
                 .clip(CircleShape)
                 .background(
                     if (enabled) {
@@ -277,13 +354,5 @@ private fun ChatInputRow(
                 modifier = Modifier.size(20.dp),
             )
         }
-    }
-}
-
-@Preview(showBackground = true, backgroundColor = 0xFF000000, widthDp = 360, heightDp = 780)
-@Composable
-private fun ChatScreenPreview() {
-    JarvisTheme {
-        ChatScreen()
     }
 }

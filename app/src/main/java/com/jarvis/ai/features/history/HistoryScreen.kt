@@ -26,92 +26,72 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.jarvis.ai.core.AssistantController
 import com.jarvis.ai.core.ui.components.GlowCard
-import com.jarvis.ai.core.ui.components.InfoBanner
 import com.jarvis.ai.core.ui.components.JarvisBackground
 import com.jarvis.ai.core.ui.components.JarvisTopBar
 import com.jarvis.ai.core.ui.components.PillButton
 import com.jarvis.ai.core.ui.components.StatusChip
 import com.jarvis.ai.core.ui.theme.JarvisAmber
+import com.jarvis.ai.core.ui.theme.JarvisBlue
 import com.jarvis.ai.core.ui.theme.JarvisGreen
 import com.jarvis.ai.core.ui.theme.JarvisIce
+import com.jarvis.ai.core.ui.theme.JarvisRed
 import com.jarvis.ai.core.ui.theme.JarvisTextDim
-import com.jarvis.ai.core.ui.theme.JarvisTheme
-
-private enum class TaskStatus(val label: String, val color: Color) {
-    Done("Done", JarvisGreen),
-    Waiting("Waiting for you", JarvisAmber),
-}
-
-private data class TaskItem(
-    val title: String,
-    val detail: String,
-    val time: String,
-    val status: TaskStatus,
-)
-
-// Sample rows so the screen can be checked now. Real tasks are saved from Phase 4.
-private val sampleTasks = listOf(
-    TaskItem(
-        title = "Battery status",
-        detail = "Checked the battery level and charging state.",
-        time = "Today, 9:14 AM",
-        status = TaskStatus.Done,
-    ),
-    TaskItem(
-        title = "Open YouTube",
-        detail = "Opened the YouTube app on your phone.",
-        time = "Today, 8:40 AM",
-        status = TaskStatus.Done,
-    ),
-    TaskItem(
-        title = "WhatsApp message to Amit",
-        detail = "Draft is ready. You tap Send inside WhatsApp.",
-        time = "Yesterday, 8:05 PM",
-        status = TaskStatus.Waiting,
-    ),
-    TaskItem(
-        title = "Call Mummy",
-        detail = "Waiting for your confirmation before the call starts.",
-        time = "Yesterday, 7:30 PM",
-        status = TaskStatus.Waiting,
-    ),
-)
+import com.jarvis.ai.core.util.Formats
+import com.jarvis.ai.domain.model.TaskRecord
+import com.jarvis.ai.domain.model.TaskStatus
 
 private enum class HistoryFilter(val label: String) {
     All("All"),
     Done("Done"),
-    Waiting("Waiting for you"),
+    Active("Active"),
+    Failed("Failed / Cancelled"),
 }
 
-/** Task History screen with sample rows and a working filter. */
+private fun colorFor(status: TaskStatus): Color = when (status) {
+    TaskStatus.Done -> JarvisGreen
+    TaskStatus.Running -> JarvisBlue
+    TaskStatus.Waiting -> JarvisAmber
+    TaskStatus.Failed -> JarvisRed
+    TaskStatus.Cancelled -> JarvisTextDim
+}
+
+/** Task History: every request JARVIS handled, saved encrypted on this phone. */
 @Composable
-fun HistoryScreen(modifier: Modifier = Modifier) {
+fun HistoryScreen(
+    modifier: Modifier = Modifier,
+    controller: AssistantController,
+) {
     var filter by remember { mutableStateOf(HistoryFilter.All) }
-    val visible = sampleTasks.filter { task ->
+    val tasks = controller.store.tasks
+    val visible = tasks.filter { task ->
         when (filter) {
             HistoryFilter.All -> true
             HistoryFilter.Done -> task.status == TaskStatus.Done
-            HistoryFilter.Waiting -> task.status == TaskStatus.Waiting
+            HistoryFilter.Active -> task.status == TaskStatus.Running || task.status == TaskStatus.Waiting
+            HistoryFilter.Failed -> task.status == TaskStatus.Failed || task.status == TaskStatus.Cancelled
         }
     }
 
     JarvisBackground(modifier) {
         Column(Modifier.fillMaxSize()) {
-            JarvisTopBar(title = "Task History", subtitle = "What JARVIS did for you")
-
-            InfoBanner(
-                text = "Sample data. Real task history is saved on this phone from Phase 4.",
-                modifier = Modifier.padding(horizontal = 20.dp),
+            JarvisTopBar(
+                title = "Task History",
+                subtitle = "What JARVIS did for you",
+                action = {
+                    if (tasks.isNotEmpty()) {
+                        PillButton(text = "Clear", onClick = { controller.store.clearTasks() })
+                    }
+                },
             )
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 HistoryFilter.entries.forEach { item ->
                     PillButton(
@@ -122,13 +102,33 @@ fun HistoryScreen(modifier: Modifier = Modifier) {
                 }
             }
 
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(visible, key = { it.title }) { task ->
-                    TaskCard(task)
+            if (visible.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = if (tasks.isEmpty()) {
+                            "Abhi koi task nahi hai. Core ya Chat se koi command dijiye — yahan uska record dikhega."
+                        } else {
+                            "Is filter me koi task nahi hai."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JarvisTextDim,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(visible, key = { it.id }) { task ->
+                        TaskCard(task)
+                    }
                 }
             }
         }
@@ -136,7 +136,8 @@ fun HistoryScreen(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun TaskCard(task: TaskItem) {
+private fun TaskCard(task: TaskRecord) {
+    val color = colorFor(task.status)
     GlowCard {
         Row(verticalAlignment = Alignment.Top) {
             Box(
@@ -144,7 +145,7 @@ private fun TaskCard(task: TaskItem) {
                     .padding(top = 6.dp)
                     .size(9.dp)
                     .clip(CircleShape)
-                    .background(task.status.color),
+                    .background(color),
             )
             Spacer(Modifier.size(12.dp))
             Column(Modifier.weight(1f)) {
@@ -156,19 +157,15 @@ private fun TaskCard(task: TaskItem) {
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    StatusChip(task.status.label, task.status.color)
+                    StatusChip(task.status.label, color)
                     Spacer(Modifier.size(10.dp))
-                    Text(task.time, style = MaterialTheme.typography.bodySmall, color = JarvisTextDim)
+                    Text(
+                        Formats.dayAndClock(task.timeMillis),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JarvisTextDim,
+                    )
                 }
             }
         }
-    }
-}
-
-@Preview(showBackground = true, backgroundColor = 0xFF000000, widthDp = 360, heightDp = 780)
-@Composable
-private fun HistoryScreenPreview() {
-    JarvisTheme {
-        HistoryScreen()
     }
 }

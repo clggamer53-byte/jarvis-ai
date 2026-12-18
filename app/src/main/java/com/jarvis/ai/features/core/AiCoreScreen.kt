@@ -28,9 +28,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,9 +41,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.jarvis.ai.R
+import com.jarvis.ai.core.AssistantController
+import com.jarvis.ai.core.AssistantStatus
+import com.jarvis.ai.core.ui.components.ConfirmCard
 import com.jarvis.ai.core.ui.components.InfoBanner
 import com.jarvis.ai.core.ui.components.JarvisBackground
 import com.jarvis.ai.core.ui.components.JarvisTopBar
@@ -56,26 +56,49 @@ import com.jarvis.ai.core.ui.theme.JarvisBlue
 import com.jarvis.ai.core.ui.theme.JarvisCyan
 import com.jarvis.ai.core.ui.theme.JarvisIce
 import com.jarvis.ai.core.ui.theme.JarvisPanelHigh
+import com.jarvis.ai.core.ui.theme.JarvisRed
 import com.jarvis.ai.core.ui.theme.JarvisTextDim
-import com.jarvis.ai.core.ui.theme.JarvisTheme
+import com.jarvis.ai.data.prefs.AppPrefs
 import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * AI Core screen: the glowing blue orb, a gentle voice waveform, the mic button
- * and quick questions.
- *
- * Phase 3 is the visual layer only. The mic and the quick questions are wired
- * to real voice (Phase 5) and the Claude brain (Phase 4) in later phases, so
- * the screen says clearly when a control is a preview.
+ * AI Core screen: the glowing orb, a waveform that follows the real microphone
+ * level, the mic button, the live answer text and the confirmation card.
  */
 @Composable
 fun AiCoreScreen(
     modifier: Modifier = Modifier,
-    onOpenChat: (String) -> Unit = {},
+    controller: AssistantController,
+    prefs: AppPrefs,
     onOpenPrivacy: () -> Unit = {},
 ) {
-    var hint by remember { mutableStateOf<String?>(null) }
+    val status = controller.status
+    val error = controller.errorText
+    val listening = status == AssistantStatus.Listening
+    val level = when (status) {
+        AssistantStatus.Listening -> controller.speech.rms
+        AssistantStatus.Speaking -> 0.45f
+        else -> 0f
+    }
+
+    val statusTitle = when (status) {
+        AssistantStatus.Idle -> "Standby"
+        AssistantStatus.Listening -> "Listening…"
+        AssistantStatus.Thinking -> "Thinking…"
+        AssistantStatus.Speaking -> "Speaking…"
+        AssistantStatus.AwaitingConfirmation -> "Confirm karein"
+    }
+
+    val statusLine = when {
+        error != null -> error
+        status == AssistantStatus.Listening -> controller.partialText.ifEmpty { "Bolna shuru karein…" }
+        status == AssistantStatus.Thinking -> controller.partialText.ifBlank { "Soch raha hoon…" }
+        status == AssistantStatus.Speaking -> controller.lastReply.ifBlank { "Bol raha hoon…" }
+        controller.pendingConfirmation != null -> "Neeche card me Confirm ya Cancel dabayein."
+        controller.lastReply.isNotBlank() -> controller.lastReply
+        else -> "Mic dabayein ya \"Hey Jarvis\" bolein. Kuch bhi poochhein ya command dijiye."
+    }
 
     JarvisBackground(modifier) {
         Column(
@@ -85,7 +108,7 @@ fun AiCoreScreen(
         ) {
             JarvisTopBar(
                 title = "JARVIS AI",
-                subtitle = "PHASE 3 · UI PREVIEW",
+                subtitle = if (controller.config.isConfigured) "ONLINE · v1.0.0-beta" else "PROXY SET NAHI HAI",
                 action = {
                     Box(
                         modifier = Modifier
@@ -114,36 +137,70 @@ fun AiCoreScreen(
                 Spacer(Modifier.height(4.dp))
                 Text("AI CORE", style = MaterialTheme.typography.labelSmall, color = JarvisBlue)
                 Spacer(Modifier.height(6.dp))
-                Text("Standby", style = MaterialTheme.typography.headlineMedium, color = JarvisIce)
-                Spacer(Modifier.height(10.dp))
+                Text(statusTitle, style = MaterialTheme.typography.headlineMedium, color = JarvisIce)
+                Spacer(Modifier.height(8.dp))
 
-                VoiceOrb(modifier = Modifier.size(232.dp))
+                VoiceOrb(
+                    modifier = Modifier.size(220.dp),
+                    energy = level,
+                )
 
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(2.dp))
                 Waveform(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp),
+                        .height(48.dp),
+                    level = level,
                 )
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
                 Text(
-                    text = hint ?: "Tap the mic to start. Voice input arrives in Phase 5.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (hint == null) JarvisTextDim else JarvisCyan,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.height(40.dp),
-                )
-
-                MicButton(
-                    onClick = {
-                        hint = "Voice is not connected yet. It arrives in Phase 5. Use Chat to type for now."
+                    text = statusLine,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = when {
+                        error != null -> JarvisRed
+                        listening -> JarvisCyan
+                        else -> JarvisIce
                     },
+                    textAlign = TextAlign.Center,
+                    maxLines = 5,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(118.dp)
+                        .padding(horizontal = 6.dp),
                 )
-                Spacer(Modifier.height(8.dp))
-                Text("TAP TO TALK", style = MaterialTheme.typography.labelSmall, color = JarvisTextDim)
 
-                Spacer(Modifier.height(26.dp))
+                controller.pendingConfirmation?.let { pending ->
+                    ConfirmCard(
+                        request = pending,
+                        onConfirm = { controller.confirmPending() },
+                        onCancel = { controller.cancelPending() },
+                    )
+                    Spacer(Modifier.height(14.dp))
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    MicButton(
+                        listening = listening,
+                        onClick = { controller.toggleListening() },
+                    )
+                    if (status == AssistantStatus.Speaking) {
+                        Spacer(Modifier.size(12.dp))
+                        PillButton(text = "Stop", onClick = { controller.stopSpeaking() })
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = if (listening) "TAP TO STOP" else "TAP TO TALK",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = JarvisTextDim,
+                )
+
+                Spacer(Modifier.height(22.dp))
                 Text("TRY AN ASK", style = MaterialTheme.typography.labelSmall, color = JarvisBlue)
                 Spacer(Modifier.height(12.dp))
 
@@ -151,29 +208,38 @@ fun AiCoreScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    PillButton("Battery status", onClick = { onOpenChat("Battery status") }, modifier = Modifier.weight(1f))
-                    PillButton("Open YouTube", onClick = { onOpenChat("Open YouTube") }, modifier = Modifier.weight(1f))
+                    PillButton("Battery kitni hai?", onClick = { controller.sendText("Battery kitni hai?") }, modifier = Modifier.weight(1f))
+                    PillButton("Open YouTube", onClick = { controller.sendText("Open YouTube") }, modifier = Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    PillButton("WhatsApp Amit", onClick = { onOpenChat("Send WhatsApp to Amit") }, modifier = Modifier.weight(1f))
-                    PillButton("My tasks", onClick = { onOpenChat("Show my tasks") }, modifier = Modifier.weight(1f))
+                    PillButton("Aaj ka mausam?", onClick = { controller.sendText("Aaj ka mausam kaisa hai?") }, modifier = Modifier.weight(1f))
+                    PillButton("Mere tasks", onClick = { controller.sendText("Mere tasks batao") }, modifier = Modifier.weight(1f))
                 }
 
-                Spacer(Modifier.height(24.dp))
-                InfoBanner("This is the visual layer. The Claude brain joins in Phase 4, voice in Phase 5 and phone tools in Phase 6.")
+                Spacer(Modifier.height(22.dp))
+                when {
+                    !controller.config.isConfigured ->
+                        InfoBanner("Claude brain abhi set nahi hai. Settings me proxy URL aur app token daalein, phir main sawal aur commands samajh paunga.")
+
+                    prefs.wakeWord ->
+                        InfoBanner("Wake word ON hai. App band ho to bhi \"Hey Jarvis\" bolne par main \"Yes sir\" bolkar sununga. Notification dikhti rahegi.")
+
+                    else ->
+                        InfoBanner("Wake word chahiye? Privacy me \"Hey Jarvis\" switch on karein. App band ho to bhi main sununga, permanent notification ke saath.")
+                }
                 Spacer(Modifier.height(24.dp))
             }
         }
     }
 }
 
-/** The glowing blue orb: soft glow, rotating arcs and a bright core. */
+/** The glowing blue orb: breathes while idle, brighter and bigger with the voice level. */
 @Composable
-private fun VoiceOrb(modifier: Modifier = Modifier) {
+private fun VoiceOrb(modifier: Modifier = Modifier, energy: Float) {
     val transition = rememberInfiniteTransition(label = "orb")
     val pulse by transition.animateFloat(
         initialValue = 0f,
@@ -196,14 +262,14 @@ private fun VoiceOrb(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val center = Offset(size.width / 2f, size.height / 2f)
         val u = size.minDimension / 232f
+        val e = energy.coerceIn(0f, 1f)
 
-        // Soft blue glow that breathes.
-        val glowRadius = (108f + 5f * pulse) * u
+        val glowRadius = (106f + 5f * pulse + 16f * e) * u
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    JarvisBlue.copy(alpha = 0.36f + 0.14f * pulse),
-                    JarvisBlue.copy(alpha = 0.10f),
+                    JarvisBlue.copy(alpha = (0.34f + 0.14f * pulse + 0.24f * e).coerceAtMost(0.85f)),
+                    JarvisBlue.copy(alpha = 0.10f + 0.08f * e),
                     Color.Transparent,
                 ),
                 center = center,
@@ -213,15 +279,13 @@ private fun VoiceOrb(modifier: Modifier = Modifier) {
             center = center,
         )
 
-        // Faint halo ring.
         drawCircle(
-            color = JarvisCyan.copy(alpha = 0.16f + 0.12f * pulse),
-            radius = 86f * u,
+            color = JarvisCyan.copy(alpha = (0.16f + 0.12f * pulse + 0.25f * e).coerceAtMost(0.8f)),
+            radius = (86f + 5f * e) * u,
             center = center,
             style = Stroke(width = 1.5f * u),
         )
 
-        // Outer arcs that rotate slowly.
         rotate(degrees = spin, pivot = center) {
             drawArc(
                 brush = Brush.sweepGradient(
@@ -244,7 +308,6 @@ private fun VoiceOrb(modifier: Modifier = Modifier) {
                 size = Size(132f * u, 132f * u),
                 style = Stroke(width = 2f * u, cap = StrokeCap.Round),
             )
-            // Orbiting dot.
             drawCircle(
                 color = JarvisIce,
                 radius = 3.5f * u,
@@ -252,7 +315,6 @@ private fun VoiceOrb(modifier: Modifier = Modifier) {
             )
         }
 
-        // Inner counter-rotating arc.
         rotate(degrees = -spin * 0.6f, pivot = center) {
             drawArc(
                 color = JarvisCyan.copy(alpha = 0.55f),
@@ -265,18 +327,16 @@ private fun VoiceOrb(modifier: Modifier = Modifier) {
             )
         }
 
-        // Main ring with a blue-to-cyan sweep.
         drawCircle(
             brush = Brush.sweepGradient(
                 colors = listOf(JarvisBlue, JarvisCyan, JarvisBlue),
                 center = center,
             ),
-            radius = 56f * u,
+            radius = (56f + 2f * e) * u,
             center = center,
             style = Stroke(width = 3f * u),
         )
 
-        // Inner ring.
         drawCircle(
             color = JarvisCyan.copy(alpha = 0.7f),
             radius = 36f * u,
@@ -284,28 +344,27 @@ private fun VoiceOrb(modifier: Modifier = Modifier) {
             style = Stroke(width = 1.5f * u),
         )
 
-        // Bright core.
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(JarvisIce, JarvisCyan, JarvisBlue),
                 center = center,
                 radius = 20f * u,
             ),
-            radius = 17f * u + 1.5f * pulse * u,
+            radius = (17f + 1.5f * pulse + 6f * e) * u,
             center = center,
         )
     }
 }
 
-/** Animated blue bars. A gentle idle wave for now; real voice levels come in Phase 5. */
+/** Blue bars: gentle idle wave, taller and livelier with real microphone levels. */
 @Composable
-private fun Waveform(modifier: Modifier = Modifier) {
+private fun Waveform(modifier: Modifier = Modifier, level: Float) {
     val transition = rememberInfiniteTransition(label = "wave")
     val phase by transition.animateFloat(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2400, easing = LinearEasing),
+            animation = tween(durationMillis = 1800, easing = LinearEasing),
         ),
         label = "phase",
     )
@@ -315,14 +374,16 @@ private fun Waveform(modifier: Modifier = Modifier) {
         val step = size.width / bars
         val barWidth = step * 0.42f
         val mid = size.height / 2f
-        val maxHeight = size.height * 0.9f
-        val minHeight = 4.dp.toPx()
+        val maxHeight = size.height * 0.92f
+        val minHeight = 3.dp.toPx()
+        val e = level.coerceIn(0f, 1f)
+        val amp = 0.28f + 0.72f * e
 
         for (i in 0 until bars) {
             val wave = (sin(phase + i * 0.55f) + 1f) / 2f
-            // Taller in the middle, shorter at the two ends.
-            val edge = (sin(i / (bars - 1f) * PI.toFloat()) * 0.75f + 0.25f)
-            val h = (maxHeight * (0.10f + 0.55f * wave) * edge).coerceAtLeast(minHeight)
+            val edge = (sin(i / (bars - 1f) * PI.toFloat()) * 0.78f + 0.22f)
+            val shape = 0.30f + 0.70f * wave
+            val h = (maxHeight * (0.06f + amp * shape * edge)).coerceAtLeast(minHeight)
             val x = step * i + step / 2f
             drawRoundRect(
                 brush = Brush.verticalGradient(
@@ -340,12 +401,15 @@ private fun Waveform(modifier: Modifier = Modifier) {
 
 /** Round blue mic button with a soft glow behind it. */
 @Composable
-private fun MicButton(onClick: () -> Unit) {
+private fun MicButton(listening: Boolean, onClick: () -> Unit) {
     Box(modifier = Modifier.size(92.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(JarvisBlue.copy(alpha = 0.45f), Color.Transparent),
+                    colors = listOf(
+                        (if (listening) JarvisCyan else JarvisBlue).copy(alpha = 0.45f),
+                        Color.Transparent,
+                    ),
                     center = center,
                     radius = size.minDimension / 2f,
                 ),
@@ -357,24 +421,19 @@ private fun MicButton(onClick: () -> Unit) {
             modifier = Modifier
                 .size(70.dp)
                 .clip(CircleShape)
-                .background(Brush.verticalGradient(listOf(JarvisCyan, JarvisBlue)))
+                .background(
+                    if (listening) Brush.verticalGradient(listOf(JarvisIce, JarvisCyan))
+                    else Brush.verticalGradient(listOf(JarvisCyan, JarvisBlue)),
+                )
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_mic),
-                contentDescription = "Start voice input",
+                painter = painterResource(if (listening) R.drawable.ic_check else R.drawable.ic_mic),
+                contentDescription = if (listening) "Stop voice input" else "Start voice input",
                 tint = JarvisBlack,
                 modifier = Modifier.size(30.dp),
             )
         }
-    }
-}
-
-@Preview(showBackground = true, backgroundColor = 0xFF000000, widthDp = 360, heightDp = 900)
-@Composable
-private fun AiCoreScreenPreview() {
-    JarvisTheme {
-        AiCoreScreen()
     }
 }
