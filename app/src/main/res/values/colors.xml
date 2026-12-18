@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- JARVIS AI colour palette. Keep in sync with core/ui/theme/Color.kt -->
+    <color name="jarvis_black">#FF000000</color>
+    <color name="jarvis_ink">#FF05070D</color>
+    <color name="jarvis_blue">#FF2E9BFF</color>
+    <color name="jarvis_cyan">#FF58C7FF</color>
+    <color name="jarvis_ice">#FFE8F6FF</color>
+</resources>

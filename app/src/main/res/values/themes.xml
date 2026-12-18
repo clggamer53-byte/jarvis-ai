@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        The starting window is black, so the app opens without a white flash.
+        All visible screens are drawn with Jetpack Compose.
+    -->
+    <style name="Theme.JarvisAI" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/jarvis_black</item>
+        <item name="android:colorBackground">@color/jarvis_black</item>
+        <item name="android:statusBarColor">@color/jarvis_black</item>
+        <item name="android:navigationBarColor">@color/jarvis_black</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">JARVIS AI</string>
+    <string name="splash_tagline">PERSONAL AI ASSISTANT</string>
+    <string name="splash_starting">Starting up…</string>
+</resources>

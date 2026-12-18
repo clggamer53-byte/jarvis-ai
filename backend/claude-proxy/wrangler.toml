@@ -1,0 +1,7 @@
+# Cloudflare Worker configuration for the JARVIS AI Claude proxy.
+# The Worker code (src/index.ts), app-token check and rate limit are added in Phase 4.
+# The Anthropic API key is stored as a Cloudflare secret, never in this file:
+#   npx wrangler secret put ANTHROPIC_API_KEY
+name = "jarvis-claude-proxy"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
