@@ -18,8 +18,8 @@ android {
         applicationId = "com.jarvis.ai"
         minSdk = 26          // Android 8.0 and newer
         targetSdk = 36       // Android 16
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "1.0.0-beta"
     }
 
     buildTypes {
@@ -64,6 +64,11 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
+
+    // Claude proxy HTTP client and SSE stream reader.
+    implementation(libs.okhttp)
+    // Fingerprint / face / PIN app lock.
+    implementation(libs.androidx.biometric)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

@@ -6,11 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /**
- * Small local settings store for Phase 3.
- *
- * The values are saved on this phone with SharedPreferences and survive app restarts.
- * They are plain settings only. Each switch takes effect when its feature is built
- * (voice in Phase 5, encrypted storage in Phase 4, lock screen in Phase 9).
+ * Local settings store. Plain switches only (no secrets).
+ * Sensitive values such as the app token live in SecureConfig instead.
  */
 class AppPrefs(context: Context) {
 
@@ -31,6 +28,14 @@ class AppPrefs(context: Context) {
         private set
 
     var wakeWord: Boolean by mutableStateOf(prefs.getBoolean(KEY_WAKE_WORD, false))
+        private set
+
+    /** Natural voice (ElevenLabs through the proxy). Falls back to phone TTS. */
+    var naturalVoice: Boolean by mutableStateOf(prefs.getBoolean(KEY_NATURAL_VOICE, true))
+        private set
+
+    /** Speak a short "Yes sir" when the wake word is heard. */
+    var wakeReply: Boolean by mutableStateOf(prefs.getBoolean(KEY_WAKE_REPLY, true))
         private set
 
     fun updateLanguage(value: String) {
@@ -58,11 +63,23 @@ class AppPrefs(context: Context) {
         prefs.edit().putBoolean(KEY_WAKE_WORD, value).apply()
     }
 
+    fun updateNaturalVoice(value: Boolean) {
+        naturalVoice = value
+        prefs.edit().putBoolean(KEY_NATURAL_VOICE, value).apply()
+    }
+
+    fun updateWakeReply(value: Boolean) {
+        wakeReply = value
+        prefs.edit().putBoolean(KEY_WAKE_REPLY, value).apply()
+    }
+
     private companion object {
         const val KEY_LANGUAGE = "language"
         const val KEY_VOICE = "voice_replies"
         const val KEY_SAVE_HISTORY = "save_history"
         const val KEY_REQUIRE_LOCK = "require_lock"
         const val KEY_WAKE_WORD = "wake_word"
+        const val KEY_NATURAL_VOICE = "natural_voice"
+        const val KEY_WAKE_REPLY = "wake_reply"
     }
 }
