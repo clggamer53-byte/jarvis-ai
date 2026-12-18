@@ -1,0 +1,27 @@
+# Android Studio and Gradle
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+/app/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+
+# Signing keys must never enter version control.
+*.keystore
+*.jks
+/keystore/
+
+# Local SDK path (each computer sets its own).
+local.properties
+
+# Node / Cloudflare Worker (Phase 4)
+/backend/claude-proxy/node_modules/
+/backend/claude-proxy/.wrangler/
+/backend/claude-proxy/.dev.vars
+
+# Local build outputs for this chat only; GitHub Actions builds the APK.
+/dist/
