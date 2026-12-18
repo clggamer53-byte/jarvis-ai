@@ -1,7 +1,16 @@
 # Cloudflare Worker configuration for the JARVIS AI Claude proxy.
-# The Worker code (src/index.ts), app-token check and rate limit are added in Phase 4.
-# The Anthropic API key is stored as a Cloudflare secret, never in this file:
-#   npx wrangler secret put ANTHROPIC_API_KEY
+# Secrets are NOT written here. Set them with `npx wrangler secret put <NAME>`:
+#   ANTHROPIC_API_KEY   (required)
+#   APP_TOKEN           (required) long random token, same on the phone
+#   ELEVENLABS_API_KEY  (optional) natural human-like voice
 name = "jarvis-claude-proxy"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
+
+[vars]
+CLAUDE_MODEL = "claude-sonnet-5-5"
+MAX_TOKENS = "1024"
+DAILY_LIMIT = "600"
+WEB_SEARCH_MAX_USES = "5"
+# ELEVENLABS_VOICE_ID = "JBFqnCBsd6RMkjVDRZzb"
+# ELEVENLABS_MODEL_ID = "eleven_multilingual_v2"
