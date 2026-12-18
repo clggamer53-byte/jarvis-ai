@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!--
-        Phase 2 uses only INTERNET (needed in Phase 4 for the Claude proxy).
+        Phase 2/3 uses only INTERNET (needed in Phase 4 for the Claude proxy).
         All other permissions are added in their own phase, each with a user prompt.
     -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -21,7 +21,8 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:theme="@style/Theme.JarvisAI">
+            android:theme="@style/Theme.JarvisAI"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

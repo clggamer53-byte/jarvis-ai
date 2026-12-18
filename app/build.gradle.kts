@@ -18,8 +18,8 @@ android {
         applicationId = "com.jarvis.ai"
         minSdk = 26          // Android 8.0 and newer
         targetSdk = 36       // Android 16
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
 
     buildTypes {
