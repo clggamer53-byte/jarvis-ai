@@ -96,7 +96,7 @@ fun ChatScreen(
         Column(Modifier.fillMaxSize()) {
             JarvisTopBar(
                 title = "Chat",
-                subtitle = if (controller.config.isConfigured) "Claude + web search" else "Proxy set nahi hai — Settings dekhein",
+                subtitle = if (controller.config.isConfigured) "Own AI brain + web search" else "Proxy set nahi hai — Settings dekhein",
             )
 
             if (error != null) {
