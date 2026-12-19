@@ -7,7 +7,7 @@
  *                       1. Gemini (Google AI Studio key, free tier works) — default
  *                       2. Claude (Anthropic key)
  *                     Both get web search and the phone tools.
- *   POST /v1/tts   -> optional natural voice through ElevenLabs (if key is set).
+ *   POST /v1/tts   -> optional natural Indian voice through ElevenLabs (if key is set).
  *   GET  /health   -> small status check for the Settings screen.
  *
  * Secrets (set with `npx wrangler secret put ...`):
@@ -16,11 +16,11 @@
  *   ANTHROPIC_API_KEY     (optional) Claude key; used when no Gemini key is set
  *   TAVILY_API_KEY        (optional) better web search (free tier at tavily.com)
  *   BRAVE_SEARCH_API_KEY  (optional) alternative web search
- *   ELEVENLABS_API_KEY    (optional) enables natural human-like voice
+ *   ELEVENLABS_API_KEY    (optional) enables the Indian natural voice
  *
  * Vars (optional, in wrangler.toml or the dashboard):
  *   AI_PROVIDER (auto | gemini | anthropic), GEMINI_MODEL, CLAUDE_MODEL,
- *   MAX_TOKENS, DAILY_LIMIT, ELEVENLABS_VOICE_ID, ELEVENLABS_MODEL_ID,
+ *   MAX_TOKENS, DAILY_LIMIT, ELEVENLABS_MODEL_ID, ELEVENLABS_VOICE_*,
  *   WEB_SEARCH_MAX_USES
  */
 
@@ -35,6 +35,14 @@ import {
 } from "./env";
 import { handleAnthropicChat } from "./anthropic";
 import { handleGeminiChat } from "./gemini";
+import {
+  FALLBACK_VOICE_ID,
+  VOICE_PRESETS,
+  clampSpeed,
+  normalizePreset,
+  voiceIdFor,
+  voiceSettings,
+} from "./voices";
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -62,6 +70,8 @@ export default {
         webSearch: Boolean(pick.provider),
         searchEngine: searchEngineName(env),
         tts: Boolean(env.ELEVENLABS_API_KEY),
+        voices: env.ELEVENLABS_API_KEY ? VOICE_PRESETS.map((v) => v.key) : [],
+        voiceModel: env.ELEVENLABS_MODEL_ID || "eleven_multilingual_v2",
       });
     }
 
@@ -124,36 +134,47 @@ async function handleTts(request: Request, env: Env): Promise<Response> {
   const text = clampText(body.text, 1200).trim();
   if (!text) return json(400, { error: "text is empty." });
 
-  const voiceId = env.ELEVENLABS_VOICE_ID || "JBFqnCBsd6RMkjVDRZzb";
+  const preset = normalizePreset(body.preset);
+  const voiceId = voiceIdFor(env, preset);
   const modelId = env.ELEVENLABS_MODEL_ID || "eleven_multilingual_v2";
+  const settings = voiceSettings(clampSpeed(body.speed));
 
-  let upstream: Response;
-  try {
-    upstream = await fetch(
-      `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`,
+  // Streaming endpoint: audio starts arriving before the whole clip is made.
+  const call = (id: string) =>
+    fetch(
+      `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(id)}/stream?output_format=mp3_44100_128`,
       {
         method: "POST",
         headers: {
-          "xi-api-key": env.ELEVENLABS_API_KEY,
+          "xi-api-key": env.ELEVENLABS_API_KEY || "",
           "content-type": "application/json",
         },
         body: JSON.stringify({
           text,
           model_id: modelId,
-          voice_settings: {
-            stability: 0.45,
-            similarity_boost: 0.8,
-            style: 0.25,
-            use_speaker_boost: true,
-          },
+          voice_settings: settings,
         }),
       },
     );
+
+  let upstream: Response;
+  try {
+    upstream = await call(voiceId);
+    // A shared-library voice may not be usable on every account. In that case
+    // retry once with the premade fallback voice so JARVIS still speaks.
+    if (!upstream.ok && voiceId !== FALLBACK_VOICE_ID && upstream.status >= 400 && upstream.status < 500) {
+      try {
+        await upstream.text();
+      } catch {
+        // Ignore unreadable error body.
+      }
+      upstream = await call(FALLBACK_VOICE_ID);
+    }
   } catch {
     return json(502, { error: "Could not reach ElevenLabs. Use the phone voice." });
   }
 
-  if (!upstream.ok) {
+  if (!upstream.ok || !upstream.body) {
     return json(502, { error: `ElevenLabs error (${upstream.status}). Use the phone voice.` });
   }
 
@@ -163,6 +184,9 @@ async function handleTts(request: Request, env: Env): Promise<Response> {
       "content-type": "audio/mpeg",
       "cache-control": "no-store",
       "x-jarvis-voice": "elevenlabs",
+      "x-jarvis-preset": preset,
+      "x-jarvis-voice-id": voiceId,
+      "x-jarvis-model": modelId,
     },
   });
 }

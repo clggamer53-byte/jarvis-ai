@@ -11,12 +11,13 @@ provider is behind it.
 | `src/gemini.ts` | Own Gemini brain (Google AI Studio key, free tier works). Translates the app protocol to Gemini streaming and runs the `web_search` tool on the Worker. |
 | `src/anthropic.ts` | Claude brain (Anthropic key). Adds Claude's built-in web search. |
 | `src/search.ts` | Web search: Tavily → Brave → built-in keyless search (live weather via Open-Meteo, DuckDuckGo instant answers, Wikipedia, Google News RSS). |
+| `src/voices.ts` | Indian voice presets for `/v1/tts` (`indian_male` default, `indian_female`, `hinglish`, `hindi`) and their ElevenLabs voice IDs. |
 | `wrangler.toml` | Cloudflare settings and vars (`AI_PROVIDER`, `GEMINI_MODEL`, `CLAUDE_MODEL`, `MAX_TOKENS`, `DAILY_LIMIT`, `WEB_SEARCH_MAX_USES`). |
 
 ## Routes
-- `GET /health` → `{ok, provider, model, webSearch, searchEngine, tts}` (needs `x-app-token`)
+- `GET /health` → `{ok, provider, model, webSearch, searchEngine, tts, voices, voiceModel}` (needs `x-app-token`)
 - `POST /v1/chat` → body `{system, messages, tools}` → Server-Sent Events stream (same format for Gemini and Claude)
-- `POST /v1/tts` → body `{text}` → `audio/mpeg` from ElevenLabs, or 501 when not configured
+- `POST /v1/tts` → body `{text, preset, speed}` → `audio/mpeg` streamed from ElevenLabs (Indian voices, `eleven_multilingual_v2`), or 501 when not configured. If a shared-library voice is rejected, it retries once with a premade voice.
 
 ## Which brain is used?
 `AI_PROVIDER` in `wrangler.toml`:
@@ -30,7 +31,9 @@ provider is behind it.
 - `ANTHROPIC_API_KEY` — your Anthropic key (optional, paid)
 - `TAVILY_API_KEY` — optional, better web search (free tier at https://tavily.com)
 - `BRAVE_SEARCH_API_KEY` — optional, alternative web search
-- `ELEVENLABS_API_KEY` — enables the natural human-like voice (optional)
+- `ELEVENLABS_API_KEY` — enables the Indian natural voice (optional)
+
+Optional vars for custom voices (defaults are built-in Indian voices): `ELEVENLABS_VOICE_INDIAN_MALE`, `ELEVENLABS_VOICE_INDIAN_FEMALE`, `ELEVENLABS_VOICE_HINGLISH`, `ELEVENLABS_VOICE_HINDI`, `ELEVENLABS_MODEL_ID`.
 
 ## Deploy
 ```bash
