@@ -30,7 +30,7 @@ import com.jarvis.ai.platform.Notifications
  * notification is shown the whole time. It never records or saves audio:
  * Android's speech recognizer only returns text.
  *
- * Flow: hears "Jarvis" -> says "Yes sir, boliye" -> listens for one command ->
+ * Flow: hears "Jarvis" -> says "Ji Sir, boliye" -> listens for one command ->
  * hands the text to the assistant -> speaks the answer -> goes back to waiting.
  */
 class WakeWordService : Service() {
@@ -48,6 +48,10 @@ class WakeWordService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (JarvisGraph.isReady && JarvisGraph.prefs.micMuted) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -144,7 +148,7 @@ class WakeWordService : Service() {
         if (destroyed) return
         mode = Mode.WAKE
         val controller = JarvisGraph.controller
-        if (controller.status != AssistantStatus.Idle) {
+        if (controller.status != AssistantStatus.Idle || JarvisGraph.prefs.micMuted) {
             main.postDelayed({ if (!destroyed && mode == Mode.WAKE) startWakeMode() }, 700)
             return
         }
@@ -200,7 +204,7 @@ class WakeWordService : Service() {
             // Ignore.
         }
         val controller = JarvisGraph.controller
-        val ack = if (JarvisGraph.prefs.wakeReply) "Yes sir, boliye." else ""
+        val ack = if (JarvisGraph.prefs.wakeReply) "Ji Sir, boliye." else ""
         controller.speakForWake(ack) { startCommandMode() }
     }
 
