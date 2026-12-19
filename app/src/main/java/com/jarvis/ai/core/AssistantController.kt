@@ -13,6 +13,7 @@ import com.jarvis.ai.data.remote.ClaudeProxyClient
 import com.jarvis.ai.data.secure.SecureConfig
 import com.jarvis.ai.data.store.JarvisStore
 import com.jarvis.ai.domain.engine.AssistantEngine
+import com.jarvis.ai.domain.engine.LocalBrain
 import com.jarvis.ai.domain.engine.ToolRegistry
 import com.jarvis.ai.domain.model.ConfirmRequest
 import com.jarvis.ai.domain.model.TaskRecord
@@ -36,7 +37,7 @@ enum class AssistantStatus {
 }
 
 /**
- * The one place that connects the UI, the voice layer and the Claude engine.
+ * The one place that connects the UI, the voice layer and the AI engine.
  * Screens read its Compose state and call its methods.
  */
 class AssistantController(
@@ -69,16 +70,19 @@ class AssistantController(
     private var confirmDeferred: CompletableDeferred<Boolean>? = null
     private var speakToken = 0
 
+    private val tools = ToolRegistry.build(app, store)
+
     private val engine = AssistantEngine(
         prefs = prefs,
         client = client,
         store = store,
-        tools = ToolRegistry.build(app, store),
+        tools = tools,
         onTextDelta = { piece ->
             scope.launch { if (status == AssistantStatus.Thinking) partialText += piece }
         },
         onAskConfirm = { request -> askConfirm(request) },
         onPermissionNeeded = { token -> handlePermission(token) },
+        localBrain = LocalBrain(tools),
     )
 
     fun dismissError() {
