@@ -1,118 +1,53 @@
 /**
- * JARVIS AI — Claude proxy (Cloudflare Worker)
+ * JARVIS AI — own AI proxy (Cloudflare Worker)
  *
- * Keeps the Anthropic API key off the phone.
+ * Keeps every AI key off the phone and gives JARVIS its own brain:
  *
- *   POST /v1/chat  -> forwards to the Anthropic Messages API with streaming.
- *                     Adds Claude's built-in web search tool on the server side.
+ *   POST /v1/chat  -> the AI brain. Two providers behind the same protocol:
+ *                       1. Gemini (Google AI Studio key, free tier works) — default
+ *                       2. Claude (Anthropic key)
+ *                     Both get web search and the phone tools.
  *   POST /v1/tts   -> optional natural voice through ElevenLabs (if key is set).
  *   GET  /health   -> small status check for the Settings screen.
  *
  * Secrets (set with `npx wrangler secret put ...`):
- *   ANTHROPIC_API_KEY   (required)
- *   APP_TOKEN           (required) long random token that the phone sends
- *   ELEVENLABS_API_KEY  (optional) enables natural human-like voice
+ *   APP_TOKEN             (required) long random token that the phone sends
+ *   GEMINI_API_KEY        (recommended) free key from https://aistudio.google.com/apikey
+ *   ANTHROPIC_API_KEY     (optional) Claude key; used when no Gemini key is set
+ *   TAVILY_API_KEY        (optional) better web search (free tier at tavily.com)
+ *   BRAVE_SEARCH_API_KEY  (optional) alternative web search
+ *   ELEVENLABS_API_KEY    (optional) enables natural human-like voice
  *
  * Vars (optional, in wrangler.toml or the dashboard):
- *   CLAUDE_MODEL, MAX_TOKENS, DAILY_LIMIT, ELEVENLABS_VOICE_ID,
- *   ELEVENLABS_MODEL_ID, WEB_SEARCH_MAX_USES
+ *   AI_PROVIDER (auto | gemini | anthropic), GEMINI_MODEL, CLAUDE_MODEL,
+ *   MAX_TOKENS, DAILY_LIMIT, ELEVENLABS_VOICE_ID, ELEVENLABS_MODEL_ID,
+ *   WEB_SEARCH_MAX_USES
  */
 
-export interface Env {
-  ANTHROPIC_API_KEY: string;
-  APP_TOKEN: string;
-  ELEVENLABS_API_KEY?: string;
-  CLAUDE_MODEL?: string;
-  MAX_TOKENS?: string;
-  DAILY_LIMIT?: string;
-  ELEVENLABS_VOICE_ID?: string;
-  ELEVENLABS_MODEL_ID?: string;
-  WEB_SEARCH_MAX_USES?: string;
-}
-
-/** Phone tool names the Worker accepts. Anything else is dropped. */
-const ALLOWED_TOOLS = new Set([
-  "battery_status",
-  "get_datetime",
-  "open_app",
-  "open_website",
-  "open_settings",
-  "open_camera",
-  "torch",
-  "set_volume",
-  "set_alarm",
-  "set_timer",
-  "create_reminder",
-  "find_contact",
-  "make_call",
-  "open_dialer",
-  "prepare_whatsapp_message",
-  "search_media",
-  "share_to_whatsapp",
-  "share_to_youtube",
-  "play_on_youtube",
-  "remember_fact",
-  "recall_memory",
-  "forget_fact",
-]);
-
-const ANTHROPIC_VERSION = "2026-10-21";
-const DEFAULT_MODEL = "claude-sonnet-5-5";
-const DEFAULT_MAX_TOKENS = 1024;
-const MAX_TOKENS_CAP = 4096;
-const DEFAULT_DAILY_LIMIT = 600;
-
-/** Simple in-memory daily counters. They reset when the isolate recycles. */
-const buckets = new Map<string, { day: string; count: number }>();
-
-function withinDailyLimit(env: Env, key: string): boolean {
-  const limit = parseInt(env.DAILY_LIMIT || `${DEFAULT_DAILY_LIMIT}`, 10) || DEFAULT_DAILY_LIMIT;
-  const day = new Date().toISOString().slice(0, 10);
-  const current = buckets.get(key);
-  if (!current || current.day !== day) {
-    buckets.set(key, { day, count: 1 });
-    return true;
-  }
-  if (current.count >= limit) return false;
-  current.count += 1;
-  return true;
-}
-
-function tokenMatches(provided: string | null, expected: string | undefined): boolean {
-  if (!provided || !expected || expected.length < 8) return false;
-  if (provided.length !== expected.length) return false;
-  let diff = 0;
-  for (let i = 0; i < provided.length; i++) {
-    diff |= provided.charCodeAt(i) ^ expected.charCodeAt(i);
-  }
-  return diff === 0;
-}
-
-function json(status: number, body: Record<string, unknown>): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {
-      "content-type": "application/json; charset=utf-8",
-      "cache-control": "no-store",
-    },
-  });
-}
-
-function clampText(value: unknown, max: number): string {
-  return typeof value === "string" ? value.slice(0, max) : "";
-}
+import {
+  clampText,
+  json,
+  pickProvider,
+  searchEngineName,
+  tokenMatches,
+  withinDailyLimit,
+  type Env,
+} from "./env";
+import { handleAnthropicChat } from "./anthropic";
+import { handleGeminiChat } from "./gemini";
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
     if (request.method === "GET" && url.pathname === "/") {
-      return json(200, { ok: true, service: "jarvis-claude-proxy" });
+      return json(200, { ok: true, service: "jarvis-ai-proxy" });
     }
 
-    if (!env.ANTHROPIC_API_KEY || !env.APP_TOKEN) {
-      return json(500, { error: "Worker secrets are missing. Set ANTHROPIC_API_KEY and APP_TOKEN." });
+    if (!env.APP_TOKEN) {
+      return json(500, { error: "Worker secret APP_TOKEN is missing." });
     }
+    const pick = pickProvider(env);
 
     // Every other route needs the app token.
     if (!tokenMatches(request.headers.get("x-app-token"), env.APP_TOKEN)) {
@@ -122,8 +57,10 @@ export default {
     if (request.method === "GET" && url.pathname === "/health") {
       return json(200, {
         ok: true,
-        model: env.CLAUDE_MODEL || DEFAULT_MODEL,
-        webSearch: true,
+        provider: pick.provider || "none",
+        model: pick.provider ? pick.model : "",
+        webSearch: Boolean(pick.provider),
+        searchEngine: searchEngineName(env),
         tts: Boolean(env.ELEVENLABS_API_KEY),
       });
     }
@@ -141,7 +78,19 @@ export default {
 };
 
 async function handleChat(request: Request, env: Env): Promise<Response> {
-  if (!withinDailyLimit(env, "chat")) {
+  const pick = pickProvider(env);
+  if (!pick.provider || !pick.apiKey) {
+    const wanted = (env.AI_PROVIDER || "auto").trim().toLowerCase();
+    const message =
+      wanted === "anthropic"
+        ? "Worker secret ANTHROPIC_API_KEY is missing."
+        : wanted === "gemini" || wanted === "own" || wanted === "jarvis"
+          ? "Worker secret GEMINI_API_KEY is missing."
+          : "No AI key on the Worker. Set GEMINI_API_KEY (free at aistudio.google.com/apikey) or ANTHROPIC_API_KEY.";
+    return json(500, { error: message });
+  }
+
+  if (!withinDailyLimit(env, `chat:${pick.provider}`)) {
     return json(429, { error: "Daily request limit reached on the proxy. Try again tomorrow." });
   }
 
@@ -152,93 +101,10 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
     return json(400, { error: "Request body is not valid JSON." });
   }
 
-  const rawMessages = Array.isArray(body.messages) ? body.messages : [];
-  if (rawMessages.length === 0) {
-    return json(400, { error: "messages is empty." });
+  if (pick.provider === "gemini") {
+    return handleGeminiChat(request, env, pick.model, body);
   }
-  const messages = rawMessages.slice(-60);
-
-  // Keep only known phone tools, and always add Claude's web search server tool.
-  const rawTools = Array.isArray(body.tools) ? (body.tools as Record<string, unknown>[]) : [];
-  const tools: unknown[] = [];
-  for (const tool of rawTools) {
-    if (tool && typeof tool.name === "string" && ALLOWED_TOOLS.has(tool.name) && tool.input_schema) {
-      tools.push({
-        name: tool.name,
-        description: clampText(tool.description, 1200),
-        input_schema: tool.input_schema,
-      });
-    }
-  }
-  const maxUses = parseInt(env.WEB_SEARCH_MAX_USES || "5", 10) || 5;
-  tools.push({
-    type: "web_search_20250305",
-    name: "web_search",
-    max_uses: Math.min(Math.max(maxUses, 1), 10),
-  });
-
-  const model = env.CLAUDE_MODEL || DEFAULT_MODEL;
-  const maxTokens = Math.min(
-    parseInt(env.MAX_TOKENS || `${DEFAULT_MAX_TOKENS}`, 10) || DEFAULT_MAX_TOKENS,
-    MAX_TOKENS_CAP,
-  );
-
-  const upstreamBody = {
-    model,
-    max_tokens: maxTokens,
-    stream: true,
-    system: clampText(body.system, 12000),
-    messages,
-    tools,
-  };
-
-  let upstream: Response;
-  try {
-    upstream = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "x-api-key": env.ANTHROPIC_API_KEY,
-        "anthropic-version": ANTHROPIC_VERSION,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify(upstreamBody),
-    });
-  } catch {
-    return json(502, { error: "Could not reach the Anthropic API. Try again." });
-  }
-
-  if (!upstream.ok || !upstream.body) {
-    let detail = "";
-    try {
-      const text = await upstream.text();
-      const parsed = JSON.parse(text);
-      detail = parsed?.error?.message || parsed?.error || "";
-    } catch {
-      // Ignore unreadable error bodies.
-    }
-    if (upstream.status === 401 || upstream.status === 403) {
-      return json(502, { error: "Anthropic rejected the API key. Check the Worker secret ANTHROPIC_API_KEY." });
-    }
-    if (upstream.status === 400 && detail) {
-      return json(400, { error: `Claude API: ${String(detail).slice(0, 300)}` });
-    }
-    if (upstream.status === 429) {
-      return json(429, { error: "Anthropic rate limit hit. Try again in a minute." });
-    }
-    if (upstream.status === 529 || upstream.status >= 500) {
-      return json(503, { error: "Claude is busy right now. Try again in a moment." });
-    }
-    return json(502, { error: `Anthropic API error (${upstream.status}).` });
-  }
-
-  return new Response(upstream.body, {
-    status: 200,
-    headers: {
-      "content-type": "text/event-stream; charset=utf-8",
-      "cache-control": "no-cache, no-transform",
-      "x-jarvis-model": model,
-    },
-  });
+  return handleAnthropicChat(request, env, pick.model, body);
 }
 
 async function handleTts(request: Request, env: Env): Promise<Response> {

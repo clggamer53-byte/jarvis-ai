@@ -1,13 +1,19 @@
-# Cloudflare Worker configuration for the JARVIS AI Claude proxy.
+# Cloudflare Worker configuration for the JARVIS AI proxy (own AI brain).
 # Secrets are NOT written here. Set them with `npx wrangler secret put <NAME>`:
-#   ANTHROPIC_API_KEY   (required)
-#   APP_TOKEN           (required) long random token, same on the phone
-#   ELEVENLABS_API_KEY  (optional) natural human-like voice
+#   APP_TOKEN             (required) long random token, same on the phone
+#   GEMINI_API_KEY        (recommended, free) key from https://aistudio.google.com/apikey
+#   ANTHROPIC_API_KEY     (optional) Claude key, used when there is no Gemini key
+#   TAVILY_API_KEY        (optional) better web search, free tier at https://tavily.com
+#   BRAVE_SEARCH_API_KEY  (optional) alternative web search
+#   ELEVENLABS_API_KEY    (optional) natural human-like voice
 name = "jarvis-claude-proxy"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
 
 [vars]
+# auto = Gemini if GEMINI_API_KEY is set, else Claude. Can also be "gemini" or "anthropic".
+AI_PROVIDER = "auto"
+GEMINI_MODEL = "gemini-3.8-flash"
 CLAUDE_MODEL = "claude-sonnet-5-5"
 MAX_TOKENS = "1024"
 DAILY_LIMIT = "600"
