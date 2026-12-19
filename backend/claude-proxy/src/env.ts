@@ -17,8 +17,14 @@ export interface Env {
   DAILY_LIMIT?: string;
   WEB_SEARCH_MAX_USES?: string;
   ELEVENLABS_API_KEY?: string;
+  /** Old single-voice setting. Used for the Indian Male preset when set. */
   ELEVENLABS_VOICE_ID?: string;
   ELEVENLABS_MODEL_ID?: string;
+  /** Voice IDs for the Indian presets. Leave empty to use the built-in Indian voices. */
+  ELEVENLABS_VOICE_INDIAN_MALE?: string;
+  ELEVENLABS_VOICE_INDIAN_FEMALE?: string;
+  ELEVENLABS_VOICE_HINDI?: string;
+  ELEVENLABS_VOICE_HINGLISH?: string;
 }
 
 export type ProviderName = "gemini" | "anthropic";

@@ -5,7 +5,8 @@
 #   ANTHROPIC_API_KEY     (optional) Claude key, used when there is no Gemini key
 #   TAVILY_API_KEY        (optional) better web search, free tier at https://tavily.com
 #   BRAVE_SEARCH_API_KEY  (optional) alternative web search
-#   ELEVENLABS_API_KEY    (optional) natural human-like voice
+#   ELEVENLABS_API_KEY    (optional) Indian natural voice for /v1/tts (presets: indian_male,
+#                         indian_female, hinglish, hindi). Streams from ElevenLabs.
 name = "jarvis-claude-proxy"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
@@ -18,5 +19,11 @@ CLAUDE_MODEL = "claude-sonnet-5-5"
 MAX_TOKENS = "1024"
 DAILY_LIMIT = "600"
 WEB_SEARCH_MAX_USES = "5"
-# ELEVENLABS_VOICE_ID = "JBFqnCBsd6RMkjVDRZzb"
-# ELEVENLABS_MODEL_ID = "eleven_multilingual_v2"
+# ElevenLabs Indian voice presets. Leave empty to use the built-in Indian
+# voices (default preset: indian_male). Override any of them with your own
+# voice ID from the ElevenLabs Voice Library.
+# ELEVENLABS_VOICE_INDIAN_MALE = ""
+# ELEVENLABS_VOICE_INDIAN_FEMALE = ""
+# ELEVENLABS_VOICE_HINDI = ""
+# ELEVENLABS_VOICE_HINGLISH = ""
+ELEVENLABS_MODEL_ID = "eleven_multilingual_v2"
