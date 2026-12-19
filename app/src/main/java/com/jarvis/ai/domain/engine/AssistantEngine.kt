@@ -6,19 +6,18 @@ import com.jarvis.ai.data.store.JarvisStore
 import com.jarvis.ai.domain.model.ChatMessage
 import com.jarvis.ai.domain.model.ConfirmRequest
 import com.jarvis.ai.domain.tools.JarvisTool
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
  * The agent loop: the heart of JARVIS.
  *
- * Sends the conversation to the AI brain through the Worker, runs the tools
- * the AI asks for (after the user confirms risky ones), sends the real tool
- * results back, and repeats until the AI gives a final answer. At most
- * [MAX_ROUNDS] tool rounds. When the online brain cannot be reached, simple
- * commands are answered by the offline [LocalBrain].
+ * Sends the conversation to the AI brain behind the Worker, runs the tools the
+ * brain asks for (after the user confirms risky ones), sends the real tool
+ * results back, and repeats until it gives a final answer. At most
+ * [MAX_ROUNDS] tool rounds. The brain sees every tool result, so it can check
+ * success and recover from errors on its own.
  */
 class AssistantEngine(
     private val prefs: AppPrefs,
@@ -29,6 +28,8 @@ class AssistantEngine(
     private val onAskConfirm: suspend (ConfirmRequest) -> Boolean,
     private val onPermissionNeeded: suspend (permissionToken: String) -> String,
     private val localBrain: LocalBrain? = null,
+    private val onToolStart: (String) -> Unit = {},
+    private val onToolEnd: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     private val toolsByName = tools.associateBy { it.name }
     private val claudeTools = ToolRegistry.claudeSchemas(tools)
@@ -40,13 +41,13 @@ class AssistantEngine(
     suspend fun respond(userText: String, history: List<ChatMessage>): String {
         return try {
             respondOnline(userText, history)
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // No internet / no AI connection yet: the offline mini-brain answers simple commands.
             val local = try {
                 localBrain?.respond(userText)
-            } catch (localError: kotlinx.coroutines.CancellationException) {
+            } catch (localError: CancellationException) {
                 throw localError
             } catch (_: Exception) {
                 null
@@ -57,7 +58,11 @@ class AssistantEngine(
 
     private suspend fun respondOnline(userText: String, history: List<ChatMessage>): String {
         val messages = buildMessages(history, userText)
-        val system = SystemPrompt.build(store.memories, prefs.language, SystemPrompt.nowText())
+        val recentTasks = store.tasks.take(6).map { task ->
+            val status = task.status.label
+            "$status: ${task.title}" + if (task.detail.isNotBlank()) " — ${task.detail.take(90)}" else ""
+        }
+        val system = SystemPrompt.build(store.memories, prefs.language, SystemPrompt.nowText(), recentTasks)
         var lastText = ""
 
         for (round in 0 until MAX_ROUNDS) {
@@ -69,7 +74,7 @@ class AssistantEngine(
 
             if (result.toolUses.isEmpty()) {
                 if (result.stopReason == "pause_turn" && round < MAX_ROUNDS - 1) {
-                    // Claude used a server tool (web search) and paused. Let it continue.
+                    // The brain used a server tool (web search) and paused. Let it continue.
                     messages.put(
                         JSONObject()
                             .put("role", "assistant")
@@ -106,10 +111,16 @@ class AssistantEngine(
     }
 
     private suspend fun runTool(use: ClaudeProxyClient.ToolUse): String {
-        val tool = toolsByName[use.name] ?: return "ERROR: Unknown tool \"${use.name}\"."
+        onToolStart(use.name)
+        val tool = toolsByName[use.name]
+        if (tool == null) {
+            onToolEnd(use.name, false)
+            return "ERROR: Unknown tool \"${use.name}\"."
+        }
         val args = try {
             JSONObject(use.input.ifBlank { "{}" })
         } catch (_: Exception) {
+            onToolEnd(use.name, false)
             return "ERROR: The tool input was not valid JSON."
         }
         var output: String = try {
@@ -135,15 +146,19 @@ class AssistantEngine(
             } else {
                 executeAndHandlePermission(tool, args)
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             "ERROR: ${e.message ?: "The tool failed."}"
         }
 
+        onToolEnd(use.name, !isFailure(output))
         store.addAudit(tool.name, output.lineSequence().firstOrNull().orEmpty().take(150))
         return output
     }
+
+    private fun isFailure(output: String): Boolean =
+        output.startsWith("ERROR:") || output.startsWith("PERMISSION_NEEDED:") || output.startsWith("CANCELLED:")
 
     private suspend fun executeAndHandlePermission(tool: JarvisTool, args: JSONObject): String {
         val result = tool.execute(args)
@@ -178,7 +193,7 @@ class AssistantEngine(
     }
 
     private companion object {
-        const val MAX_ROUNDS = 6
+        const val MAX_ROUNDS = 8
         const val MAX_HISTORY = 24
     }
 }
