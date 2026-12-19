@@ -64,7 +64,7 @@ private val languages = listOf(
     "hi" to "Hindi",
 )
 
-/** Settings: proxy connection (encrypted), voice, language and app info. */
+/** Settings: AI connection (encrypted), voice, language and app info. */
 @Composable
 fun SettingsScreen(
     modifier: Modifier = Modifier,
@@ -88,7 +88,7 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState()),
         ) {
-            JarvisTopBar(title = "Settings", subtitle = "Version 1.0.0-beta")
+            JarvisTopBar(title = "Settings", subtitle = "Version 1.1.0-beta")
 
             Column(Modifier.padding(horizontal = 20.dp)) {
                 // Profile card.
@@ -113,7 +113,7 @@ fun SettingsScreen(
                             Text("JARVIS AI", style = MaterialTheme.typography.titleLarge, color = JarvisIce)
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                if (config.isConfigured) "Personal AI assistant · Connected" else "Personal AI assistant · Proxy not set",
+                                if (config.isConfigured) "Personal AI assistant · AI connected" else "Personal AI assistant · Offline brain (basic commands)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = JarvisTextDim,
                             )
@@ -122,10 +122,10 @@ fun SettingsScreen(
                 }
 
                 // ---------- Connection ----------
-                SectionTitle("CLAUDE CONNECTION (ENCRYPTED)")
+                SectionTitle("AI CONNECTION (ENCRYPTED)")
                 GlowCard {
                     Text(
-                        "Cloudflare Worker ka URL aur app token daalein. Ye phone me encrypted save hote hain. Anthropic API key kabhi phone me nahi aati — wo Worker ke secret me rehti hai.",
+                        "JARVIS ka apna AI brain Cloudflare Worker par chalta hai (Google Gemini free key ya Claude key, web search ke saath). Yahan sirf Worker ka URL aur app token daalein. Ye phone me encrypted save hote hain; AI key kabhi phone me nahi aati.",
                         style = MaterialTheme.typography.bodySmall,
                         color = JarvisTextDim,
                     )
@@ -195,10 +195,15 @@ fun SettingsScreen(
                                     scope.launch {
                                         try {
                                             val health = controller.client.health()
+                                            val provider = health.optString("provider")
+                                                .replaceFirstChar { it.uppercase() }
+                                                .let { if (it.isBlank() || it == "None") "" else "$it · " }
                                             val model = health.optString("model")
+                                            val search = health.optString("searchEngine")
+                                            val searchText = if (search.isBlank()) "Web search ready" else "Web search: $search"
                                             val tts = if (health.optBoolean("tts", false)) "Natural voice ready" else "Natural voice off (phone voice use hogi)"
                                             connectionOk = true
-                                            connectionNote = "Connected. $model · $tts"
+                                            connectionNote = "Connected. $provider$model · $searchText · $tts"
                                         } catch (e: Exception) {
                                             connectionOk = false
                                             connectionNote = e.message ?: "Connection failed."
@@ -286,13 +291,13 @@ fun SettingsScreen(
                 // ---------- About ----------
                 SectionTitle("ABOUT")
                 GlowCard {
-                    InfoLine("App version", "1.0.0-beta")
+                    InfoLine("App version", "1.1.0-beta")
                     CardDivider()
-                    InfoLine("Claude brain", if (config.isConfigured) "Connected" else "Not configured")
+                    InfoLine("AI brain", if (config.isConfigured) "Connected (Worker)" else "Offline brain (basic commands)")
                     CardDivider()
-                    InfoLine("Cloud proxy", config.proxyUrl.hostOrPath())
+                    InfoLine("AI proxy", config.proxyUrl.hostOrPath())
                     CardDivider()
-                    InfoLine("Web search", if (config.isConfigured) "Claude web search" else "Needs proxy")
+                    InfoLine("Web search", if (config.isConfigured) "On (Worker web search)" else "Needs AI connection")
                     CardDivider()
                     InfoLine("Voice engine", if (prefs.naturalVoice && config.isConfigured) "Natural (ElevenLabs) + phone fallback" else "Phone TTS")
                     CardDivider()
