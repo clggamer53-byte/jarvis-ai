@@ -132,6 +132,16 @@ fun PrivacyScreen(
                 SectionTitle("PROTECTION")
                 GlowCard {
                     JarvisSwitchRow(
+                        title = "Microphone mute (emergency shutdown)",
+                        description = "ON karne par microphone, voice input aur \"Hey Jarvis\" turant band ho jate hain. Koi bhi recording nahi hoti. Jab tak aap OFF na karein, JARVIS nahi sunta.",
+                        checked = prefs.micMuted,
+                        onCheckedChange = { muted ->
+                            controller.setMicMuted(muted)
+                            note = if (muted) "Microphone mute ho gaya. JARVIS ab nahi sun raha." else "Microphone wapas on hai."
+                        },
+                    )
+                    CardDivider()
+                    JarvisSwitchRow(
                         title = "App lock (fingerprint / PIN)",
                         description = "App khulne par fingerprint, face ya screen PIN maangta hai. Screenshots aur recent-apps preview bhi hide hote hain.",
                         checked = prefs.requireLock,
@@ -262,7 +272,7 @@ fun PrivacyScreen(
                 SectionTitle("WHAT JARVIS NEVER DOES")
                 GlowCard {
                     NeverRow("It never sends a WhatsApp message without your tap.")
-                    NeverRow("It never records or saves audio. Wake word sirf text sunta hai, permanent notification ke saath.")
+                    NeverRow("It never records or saves audio. Wake word sirf text sunta hai, permanent notification ke saath. Mute button se mic turant band hota hai.")
                     NeverRow("It never opens your files, contacts or microphone without permission.")
                     NeverRow("It never puts API keys inside the app. The key stays on your Cloudflare Worker.")
                     NeverRow("It never runs a call, share or upload without your Confirm tap.")
