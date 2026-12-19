@@ -1,8 +1,8 @@
 # JARVIS AI
 
-A personal AI assistant for Android: Kotlin, Jetpack Compose, Claude API through our own Cloudflare Worker, voice in Hindi / English / Hinglish, phone tools, WhatsApp drafts, YouTube sharing, encrypted storage and app lock.
+A personal AI assistant for Android: Kotlin, Jetpack Compose, its own AI brain through our own Cloudflare Worker (Gemini free key or Claude, with own web search), an offline mini-brain on the phone, voice in Hindi / English / Hinglish, phone tools, WhatsApp drafts, YouTube sharing, encrypted storage and app lock.
 
-Version: **1.0.0-beta** (debug APK built by GitHub Actions on every push to `main`).
+Version: **1.1.0-beta** (debug APK built by GitHub Actions on every push to `main`).
 
 ## Download (latest debug APK)
 - Release page: https://github.com/clggamer53-byte/jarvis-ai/releases/tag/debug-latest
@@ -12,7 +12,7 @@ Version: **1.0.0-beta** (debug APK built by GitHub Actions on every push to `mai
 
 ## What works
 - **AI Core**: glowing orb, waveform from the real microphone, mic button, live answer text, confirmation cards.
-- **Chat**: real Claude answers with streaming text, web search for fresh facts, saved in an encrypted file.
+- **Chat**: real AI answers with streaming text, web search for fresh facts, saved in an encrypted file. Works with a free Gemini key or a Claude key. Basic commands also work offline with no key (offline brain).
 - **Task History**: every request with its status.
 - **Integrations**: live status for Claude, web search, voice, wake word, phone tools, contacts & calls, WhatsApp, media & YouTube.
 - **Privacy**: view/delete memory, app lock (fingerprint/PIN), wake word toggle, audit log, delete all data.
@@ -21,20 +21,20 @@ Version: **1.0.0-beta** (debug APK built by GitHub Actions on every push to `mai
 - **Tools**: battery, date/time, open apps/websites/settings/camera, torch, volume, alarm, timer, reminder, contacts, call (confirm), dialer, WhatsApp draft (confirm), WhatsApp media share (confirm), media search, YouTube share (confirm), YouTube search, memory.
 
 ## Setup (one time)
-1. Save project secrets: `ANTHROPIC_API_KEY`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `APP_TOKEN`, and optionally `ELEVENLABS_API_KEY`.
-2. Deploy the Worker:
+1. Get a free Gemini API key at https://aistudio.google.com/apikey (or use a Claude key).
+2. Save project secrets: `GEMINI_API_KEY`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `APP_TOKEN`, and optionally `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY`, `TAVILY_API_KEY`.
+3. Deploy the Worker:
    ```bash
    cd backend/claude-proxy
    npm install
    npx wrangler deploy
-   npx wrangler secret put ANTHROPIC_API_KEY
    npx wrangler secret put APP_TOKEN
-   npx wrangler secret put ELEVENLABS_API_KEY   # optional
+   npx wrangler secret put GEMINI_API_KEY
    ```
-3. In the app: Settings → Claude connection → paste Worker URL + `APP_TOKEN` → Save → Test connection.
-4. Privacy → Wake word "Hey Jarvis" → ON → allow microphone.
+4. In the app: Settings → AI connection → paste Worker URL + `APP_TOKEN` → Save → Test connection.
+5. Privacy → Wake word "Hey Jarvis" → ON → allow microphone.
 
-See `docs/PHASE-4-9.md` for the full guide and limits, and `docs/PHASE-1-ARCHITECTURE.md` for the design.
+See `docs/OWN-AI.md` for the own AI brain and web search, `docs/PHASE-4-9.md` for the full guide and limits, and `docs/PHASE-1-ARCHITECTURE.md` for the design.
 
 ## Build locally
 ```bash
