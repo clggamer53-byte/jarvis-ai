@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -56,7 +58,9 @@ import com.jarvis.ai.core.ui.theme.JarvisPanel
 import com.jarvis.ai.core.ui.theme.JarvisRed
 import com.jarvis.ai.core.ui.theme.JarvisTextDim
 import com.jarvis.ai.data.prefs.AppPrefs
+import com.jarvis.ai.voice.tts.VoiceProfiles
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 private val languages = listOf(
     "auto" to "Auto",
@@ -64,7 +68,7 @@ private val languages = listOf(
     "hi" to "Hindi",
 )
 
-/** Settings: AI connection (encrypted), voice, language and app info. */
+/** Settings: proxy connection (encrypted), voice, language and app info. */
 @Composable
 fun SettingsScreen(
     modifier: Modifier = Modifier,
@@ -88,7 +92,7 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState()),
         ) {
-            JarvisTopBar(title = "Settings", subtitle = "Version 1.1.0-beta")
+            JarvisTopBar(title = "Settings", subtitle = "Version 1.2.0-beta")
 
             Column(Modifier.padding(horizontal = 20.dp)) {
                 // Profile card.
@@ -256,17 +260,106 @@ fun SettingsScreen(
                     )
                     CardDivider()
                     JarvisSwitchRow(
-                        title = "Natural human-like voice",
-                        description = "ElevenLabs voice proxy ke through. Worker me ELEVENLABS_API_KEY set ho to ye best natural voice deta hai; warna phone ki voice use hoti hai.",
+                        title = "Natural Indian voice (ElevenLabs)",
+                        description = "Worker ke through ElevenLabs ka Indian voice. Worker me ELEVENLABS_API_KEY set ho to ye best natural voice deta hai; warna phone ki voice (Indian English/Hindi) use hoti hai.",
                         checked = prefs.naturalVoice,
                         onCheckedChange = prefs::updateNaturalVoice,
                     )
                     CardDivider()
                     JarvisSwitchRow(
-                        title = "Say \"Yes sir\" on wake word",
-                        description = "Jab aap \"Hey Jarvis\" bolein to pehle \"Yes sir, boliye\" sunai deta hai, phir command sunta hai.",
+                        title = "Continuous conversation",
+                        description = "JARVIS jawab bolne ke baad khud mic on karke aapki agli baat sunta hai. Mic mute karne par ye band rehta hai.",
+                        checked = prefs.continuousMode,
+                        onCheckedChange = prefs::updateContinuousMode,
+                    )
+                    CardDivider()
+                    JarvisSwitchRow(
+                        title = "Say \"Ji Sir\" on wake word",
+                        description = "Jab aap \"Hey Jarvis\" bolein to pehle \"Ji Sir, boliye\" sunai deta hai, phir command sunta hai.",
                         checked = prefs.wakeReply,
                         onCheckedChange = prefs::updateWakeReply,
+                    )
+                }
+
+                // ---------- Indian voice ----------
+                SectionTitle("VOICE — INDIAN")
+                GlowCard {
+                    Text("Voice profile", style = MaterialTheme.typography.titleMedium, color = JarvisIce)
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        "Default Indian Male hai. Voice ElevenLabs (Worker) se aati hai; key phone me kabhi nahi aati. Phone voice fallback bhi Indian English/Hindi hai.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JarvisTextDim,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    VoiceProfiles.all.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            pair.forEach { profile ->
+                                val selected = prefs.voicePreset == profile.key
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(if (selected) JarvisBlue.copy(alpha = 0.20f) else JarvisPanel)
+                                        .border(1.dp, if (selected) JarvisBlue else JarvisLine, RoundedCornerShape(14.dp))
+                                        .clickable { prefs.updateVoicePreset(profile.key) }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                ) {
+                                    Text(
+                                        text = profile.label,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = if (selected) JarvisIce else JarvisIce.copy(alpha = 0.85f),
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = if (selected) "Selected · ${profile.description}" else profile.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (selected) JarvisCyan else JarvisTextDim,
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    VoiceSlider(
+                        label = "Speaking speed",
+                        valueText = "${String.format("%.2f", prefs.voiceSpeed)}x",
+                        value = prefs.voiceSpeed,
+                        range = 0.7f..1.3f,
+                        onChange = prefs::updateVoiceSpeed,
+                    )
+                    VoiceSlider(
+                        label = "Voice pitch",
+                        valueText = String.format("%.2f", prefs.voicePitch),
+                        value = prefs.voicePitch,
+                        range = 0.8f..1.2f,
+                        onChange = prefs::updateVoicePitch,
+                    )
+                    VoiceSlider(
+                        label = "Voice volume",
+                        valueText = "${(prefs.voiceVolume * 100).roundToInt()}%",
+                        value = prefs.voiceVolume,
+                        range = 0.1f..1.0f,
+                        onChange = prefs::updateVoiceVolume,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PillButton(
+                            text = if (controller.status == com.jarvis.ai.core.AssistantStatus.Speaking) "Speaking…" else "Preview voice",
+                            filled = true,
+                            onClick = { controller.previewVoice() },
+                        )
+                        PillButton(text = "Stop", onClick = { controller.stopSpeaking() })
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Preview current profile, speed, pitch aur volume ke saath sample line bolta hai. Hindi pronunciation ke liye Voice profile me Hindi ya Hinglish chunein.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JarvisTextDim,
                     )
                 }
 
@@ -291,7 +384,7 @@ fun SettingsScreen(
                 // ---------- About ----------
                 SectionTitle("ABOUT")
                 GlowCard {
-                    InfoLine("App version", "1.1.0-beta")
+                    InfoLine("App version", "1.2.0-beta")
                     CardDivider()
                     InfoLine("AI brain", if (config.isConfigured) "Connected (Worker)" else "Offline brain (basic commands)")
                     CardDivider()
@@ -299,7 +392,11 @@ fun SettingsScreen(
                     CardDivider()
                     InfoLine("Web search", if (config.isConfigured) "On (Worker web search)" else "Needs AI connection")
                     CardDivider()
-                    InfoLine("Voice engine", if (prefs.naturalVoice && config.isConfigured) "Natural (ElevenLabs) + phone fallback" else "Phone TTS")
+                    InfoLine(
+                        "Voice engine",
+                        VoiceProfiles.byKey(prefs.voicePreset).label + " · " +
+                            if (prefs.naturalVoice && config.isConfigured) "ElevenLabs + phone fallback" else "phone TTS",
+                    )
                     CardDivider()
                     InfoLine("Wake word", if (prefs.wakeWord) "\"Hey Jarvis\" ON" else "Off")
                     CardDivider()
@@ -350,6 +447,38 @@ private fun SettingsField(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
+}
+
+@Composable
+private fun VoiceSlider(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit,
+) {
+    Column(Modifier.padding(vertical = 4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = JarvisTextDim, modifier = Modifier.weight(1f))
+            Text(valueText, style = MaterialTheme.typography.bodySmall, color = JarvisCyan)
+        }
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = { raw ->
+                // Round to 2 decimals so the saved value stays clean.
+                onChange((raw * 100f).roundToInt() / 100f)
+            },
+            valueRange = range,
+            colors = SliderDefaults.colors(
+                thumbColor = JarvisCyan,
+                activeTrackColor = JarvisBlue,
+                inactiveTrackColor = JarvisLine,
+            ),
+        )
     }
 }
 
