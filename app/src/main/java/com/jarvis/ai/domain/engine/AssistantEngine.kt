@@ -6,16 +6,19 @@ import com.jarvis.ai.data.store.JarvisStore
 import com.jarvis.ai.domain.model.ChatMessage
 import com.jarvis.ai.domain.model.ConfirmRequest
 import com.jarvis.ai.domain.tools.JarvisTool
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
  * The agent loop: the heart of JARVIS.
  *
- * Sends the conversation to Claude, runs the tools Claude asks for (after the
- * user confirms risky ones), sends the real tool results back, and repeats
- * until Claude gives a final answer. At most [MAX_ROUNDS] tool rounds.
+ * Sends the conversation to the AI brain through the Worker, runs the tools
+ * the AI asks for (after the user confirms risky ones), sends the real tool
+ * results back, and repeats until the AI gives a final answer. At most
+ * [MAX_ROUNDS] tool rounds. When the online brain cannot be reached, simple
+ * commands are answered by the offline [LocalBrain].
  */
 class AssistantEngine(
     private val prefs: AppPrefs,
@@ -25,6 +28,7 @@ class AssistantEngine(
     private val onTextDelta: (String) -> Unit,
     private val onAskConfirm: suspend (ConfirmRequest) -> Boolean,
     private val onPermissionNeeded: suspend (permissionToken: String) -> String,
+    private val localBrain: LocalBrain? = null,
 ) {
     private val toolsByName = tools.associateBy { it.name }
     private val claudeTools = ToolRegistry.claudeSchemas(tools)
@@ -34,6 +38,24 @@ class AssistantEngine(
      * [history] is the chat before this request.
      */
     suspend fun respond(userText: String, history: List<ChatMessage>): String {
+        return try {
+            respondOnline(userText, history)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // No internet / no AI connection yet: the offline mini-brain answers simple commands.
+            val local = try {
+                localBrain?.respond(userText)
+            } catch (localError: kotlinx.coroutines.CancellationException) {
+                throw localError
+            } catch (_: Exception) {
+                null
+            }
+            if (local != null) local else throw e
+        }
+    }
+
+    private suspend fun respondOnline(userText: String, history: List<ChatMessage>): String {
         val messages = buildMessages(history, userText)
         val system = SystemPrompt.build(store.memories, prefs.language, SystemPrompt.nowText())
         var lastText = ""
@@ -113,7 +135,7 @@ class AssistantEngine(
             } else {
                 executeAndHandlePermission(tool, args)
             }
-        } catch (e: CancellationException) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             "ERROR: ${e.message ?: "The tool failed."}"
