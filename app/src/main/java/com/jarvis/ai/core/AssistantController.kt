@@ -36,6 +36,14 @@ enum class AssistantStatus {
     AwaitingConfirmation,
 }
 
+/** One tool step shown on the HUD while JARVIS works on a task. */
+data class ProgressStep(
+    val tool: String,
+    val label: String,
+    val done: Boolean = false,
+    val failed: Boolean = false,
+)
+
 /**
  * The one place that connects the UI, the voice layer and the AI engine.
  * Screens read its Compose state and call its methods.
@@ -67,8 +75,13 @@ class AssistantController(
     var pendingConfirmation: ConfirmRequest? by mutableStateOf(null)
         private set
 
+    /** Steps of the current task, for the HUD task visualization. */
+    var steps: List<ProgressStep> by mutableStateOf(emptyList())
+        private set
+
     private var confirmDeferred: CompletableDeferred<Boolean>? = null
     private var speakToken = 0
+    private var lastInputWasVoice = false
 
     private val tools = ToolRegistry.build(app, store)
 
@@ -83,15 +96,60 @@ class AssistantController(
         onAskConfirm = { request -> askConfirm(request) },
         onPermissionNeeded = { token -> handlePermission(token) },
         localBrain = LocalBrain(tools),
+        onToolStart = { name ->
+            scope.launch {
+                val label = toolLabel(name)
+                steps = steps + ProgressStep(tool = name, label = label, done = false)
+            }
+        },
+        onToolEnd = { name, ok ->
+            scope.launch {
+                var marked = false
+                steps = steps.map { step ->
+                    if (!marked && step.tool == name && !step.done) {
+                        marked = true
+                        step.copy(done = true, failed = !ok)
+                    } else {
+                        step
+                    }
+                }
+            }
+        },
     )
 
     fun dismissError() {
         errorText = null
     }
 
+    private fun toolLabel(name: String): String = when (name) {
+        "battery_status" -> "Checking battery"
+        "get_datetime" -> "Reading clock"
+        "open_app" -> "Opening app"
+        "open_website" -> "Opening website"
+        "open_settings" -> "Opening settings"
+        "open_camera" -> "Opening camera"
+        "torch" -> "Switching torch"
+        "set_volume" -> "Setting volume"
+        "set_alarm" -> "Setting alarm"
+        "set_timer" -> "Starting timer"
+        "create_reminder" -> "Creating reminder"
+        "find_contact" -> "Searching contacts"
+        "make_call" -> "Starting call"
+        "open_dialer" -> "Opening dialer"
+        "prepare_whatsapp_message" -> "Preparing WhatsApp"
+        "search_media" -> "Searching files"
+        "share_to_whatsapp" -> "Sharing to WhatsApp"
+        "share_to_youtube" -> "Preparing YouTube upload"
+        "play_on_youtube" -> "Searching YouTube"
+        "remember_fact" -> "Saving to memory"
+        "recall_memory" -> "Reading memory"
+        "forget_fact" -> "Updating memory"
+        else -> "Running $name"
+    }
+
     // ---------- Text in ----------
 
-    fun sendText(raw: String, speakReply: Boolean = true) {
+    fun sendText(raw: String, speakReply: Boolean = true, voiceInput: Boolean = false) {
         val text = raw.trim()
         if (text.isEmpty()) return
         if (pendingConfirmation != null) {
@@ -103,7 +161,10 @@ class AssistantController(
             return
         }
         if (status == AssistantStatus.Speaking) stopSpeaking()
+        if (status == AssistantStatus.Listening) stopListening()
+        lastInputWasVoice = voiceInput
         errorText = null
+        steps = emptyList()
         store.persistMessages = prefs.saveHistory
         store.addMessage(text, fromUser = true)
         val history = store.messages.dropLast(1)
@@ -120,7 +181,14 @@ class AssistantController(
                 store.updateTask(task.id, TaskStatus.Done, reply.take(160))
                 partialText = ""
                 if (speakReply && prefs.voiceReplies) {
-                    speakInternal(reply)
+                    speakInternal(reply) {
+                        // Continuous conversation: listen again after JARVIS finishes speaking.
+                        if (prefs.continuousMode && lastInputWasVoice && !prefs.micMuted &&
+                            status == AssistantStatus.Idle
+                        ) {
+                            startListening()
+                        }
+                    }
                 } else {
                     status = AssistantStatus.Idle
                 }
@@ -149,6 +217,11 @@ class AssistantController(
 
     fun startListening() {
         if (status == AssistantStatus.Thinking || status == AssistantStatus.AwaitingConfirmation) return
+        if (prefs.micMuted) {
+            errorText = "Microphone mute hai. Pehle mute button dabakar unmute karein."
+            return
+        }
+        // Barge-in: tapping the mic while JARVIS speaks stops the speech and starts listening.
         if (status == AssistantStatus.Speaking) stopSpeaking()
         if (!Permissions.has(app, Manifest.permission.RECORD_AUDIO)) {
             errorText = "Microphone permission chahiye voice ke liye. Popup me Allow dabayein, phir mic ko dobara dabayein."
@@ -167,7 +240,7 @@ class AssistantController(
                 if (status == AssistantStatus.Listening) {
                     partialText = ""
                     status = AssistantStatus.Idle
-                    sendText(words)
+                    sendText(words, voiceInput = true)
                 }
             },
             onError = { code ->
@@ -193,6 +266,24 @@ class AssistantController(
         else -> "en-IN"
     }
 
+    // ---------- Microphone mute (emergency shutdown) ----------
+
+    /** Switches the microphone off or on. Mute also stops the wake word service. */
+    fun setMicMuted(muted: Boolean) {
+        prefs.updateMicMuted(muted)
+        if (muted) {
+            stopListening()
+            stopWakeService()
+            if (status == AssistantStatus.Listening) status = AssistantStatus.Idle
+            errorText = null
+        } else {
+            errorText = null
+            startWakeServiceIfAllowed()
+        }
+    }
+
+    fun toggleMicMuted() = setMicMuted(!prefs.micMuted)
+
     // ---------- Speaking out ----------
 
     fun speakInternal(text: String, onDone: (() -> Unit)? = null) {
@@ -204,6 +295,13 @@ class AssistantController(
                 onDone?.invoke()
             }
         }
+    }
+
+    /** Settings preview: speaks one sample line with the chosen Indian voice and tuning. */
+    fun previewVoice() {
+        val profile = com.jarvis.ai.voice.tts.VoiceProfiles.byKey(prefs.voicePreset)
+        stopSpeaking()
+        speakInternal(profile.sample)
     }
 
     /** Used by the wake word service: say a short ack, then run [onDone]. */
@@ -274,7 +372,7 @@ class AssistantController(
     // ---------- Wake word service ----------
 
     fun startWakeServiceIfAllowed() {
-        if (!prefs.wakeWord) return
+        if (!prefs.wakeWord || prefs.micMuted) return
         if (!Permissions.has(app, Manifest.permission.RECORD_AUDIO)) return
         WakeWordServiceHelper.start(app)
     }
