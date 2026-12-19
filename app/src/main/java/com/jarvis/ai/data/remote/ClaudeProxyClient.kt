@@ -203,11 +203,22 @@ class ClaudeProxyClient(private val config: SecureConfig) {
         )
     }
 
-    /** Asks the Worker for natural speech (ElevenLabs). Returns null when not available. */
-    suspend fun synthesizeSpeech(text: String): ByteArray? = withContext(Dispatchers.IO) {
+    /**
+     * Asks the Worker for Indian natural speech (ElevenLabs). Returns null when not available.
+     * The Worker streams the audio from ElevenLabs and keeps the API key safe.
+     */
+    suspend fun synthesizeSpeech(
+        text: String,
+        preset: String = "indian_male",
+        speed: Float = 1.0f,
+    ): ByteArray? = withContext(Dispatchers.IO) {
         if (!config.isConfigured) return@withContext null
         try {
-            val body = JSONObject().put("text", text).toString()
+            val body = JSONObject()
+                .put("text", text)
+                .put("preset", preset)
+                .put("speed", speed.toDouble())
+                .toString()
             val request = Request.Builder()
                 .url("${config.proxyUrl}/v1/tts")
                 .header("x-app-token", config.appToken)
